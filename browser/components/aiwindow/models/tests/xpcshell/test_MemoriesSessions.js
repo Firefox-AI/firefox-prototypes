@@ -62,28 +62,34 @@ add_task(function test_single_visit_makes_one_session() {
 
 add_task(function test_visits_within_gap_merge_into_one_session() {
   const t = 1_700_000_000_000;
-  const sessions = buildSessions(
-    [
-      visit(t, { urlHash: 1, domain: "a.com", title: "A" }),
-      visit(t + 60 * MS, { urlHash: 2, domain: "b.com", title: "B" }),
-      visit(t + 120 * MS, { urlHash: 1, domain: "a.com", title: "A" }),
-    ],
-    [],
-    { gapSec: 900 }
-  );
+  const rows = [
+    visit(t, { urlHash: 1, domain: "a.com", title: "A" }),
+    visit(t + 60 * MS, { urlHash: 2, domain: "b.com", title: "B" }),
+    visit(t + 120 * MS, { urlHash: 1, domain: "a.com", title: "A" }),
+  ];
+  // Passed out of time order: history_rows comes back sorted.
+  const sessions = buildSessions([rows[2], rows[0], rows[1]], [], {
+    gapSec: 900,
+  });
   Assert.equal(sessions.length, 1, "all within gap → 1 session");
   const s = sessions[0];
   Assert.equal(s.visit_count, 3, "raw event count, not dedup");
+  Assert.equal(s.history_rows.length, s.visit_count + s.search_count);
+  s.history_rows.forEach((r, i) =>
+    Assert.strictEqual(r, rows[i], "same row objects, in time order")
+  );
   Assert.deepEqual(s.history_source_ids.sort(), [1, 2], "urlHashes deduped");
   Assert.deepEqual(s.domains.sort(), ["a.com", "b.com"]);
 });
 
 add_task(function test_gap_exceeded_splits_into_two_sessions() {
   const t = 1_700_000_000_000;
-  const sessions = buildSessions([visit(t), visit(t + 1000 * MS)], [], {
-    gapSec: 900,
-  });
+  const a = visit(t);
+  const b = visit(t + 1000 * MS);
+  const sessions = buildSessions([a, b], [], { gapSec: 900 });
   Assert.equal(sessions.length, 2, "gap > 900s → 2 sessions");
+  Assert.deepEqual(sessions[0].history_rows, [a], "row a stays in session 0");
+  Assert.deepEqual(sessions[1].history_rows, [b], "row b starts session 1");
   Assert.equal(sessions[0].session_start_ms, t);
   Assert.equal(sessions[1].session_start_ms, t + 1000 * MS);
 });
@@ -103,6 +109,16 @@ add_task(function test_max_session_length_forces_split() {
     sessions.length,
     2,
     "maxSessionSec forces a split even without a gap"
+  );
+  Assert.deepEqual(
+    sessions.map(s => s.history_rows.length),
+    [6, 4],
+    "rows 0-5 in the first session, 6-9 in the second"
+  );
+  Assert.deepEqual(
+    sessions.flatMap(s => s.history_rows),
+    history,
+    "every row in exactly one session, in order"
   );
 });
 
@@ -150,6 +166,11 @@ add_task(function test_search_rows_populate_search_queries() {
   const s = sessions[0];
   Assert.equal(s.search_count, 1);
   Assert.equal(s.visit_count, 1);
+  Assert.deepEqual(
+    s.history_rows.map(r => r.source),
+    ["search", "history"],
+    "history_rows holds search rows as well as visits"
+  );
   Assert.deepEqual(s.search_queries, ["firefox release notes"]);
 });
 

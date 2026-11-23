@@ -71,6 +71,7 @@ const KIND_CHAT = "chat";
  *   chat_count: number,
  *   total_view_time_ms: number,
  *   chats: Array<object>,
+ *   history_rows: Array<object>,
  *   history_source_ids: Array<string|number>,
  *   conversation_source_ids: Array<string>,
  *   domains: Array<string>,
@@ -80,7 +81,9 @@ const KIND_CHAT = "chat";
  *   Sessions in ascending start-time order. `history_source_ids`,
  *   `conversation_source_ids`, `domains`, `titles`, and `search_queries`
  *   are deduped. `visit_count` / `search_count` / `chat_count` are raw
- *   event tallies. `chats` keeps the raw user messages.
+ *   event tallies. `chats` keeps the raw user messages. `history_rows` keeps
+ *   the input history rows (visits and searches) in time order; they are the
+ *   same objects the caller passed in.
  */
 export function buildSessions(history = [], chats = [], opts = {}) {
   const gapMs = (opts.gapSec ?? DEFAULT_GAP_SEC) * MS_PER_SEC;
@@ -138,12 +141,14 @@ export function buildSessions(history = [], chats = [], opts = {}) {
         _searchCount: 0,
         _totalViewTimeMs: 0,
         chats: [],
+        _historyRows: [],
       };
       sessions.push(cur);
     }
 
     const row = ev.row;
     if (ev.kind === KIND_VISIT) {
+      cur._historyRows.push(row);
       cur._visitCount++;
       cur._totalViewTimeMs += row.totalViewTimeMs || 0;
       if (row.title) {
@@ -156,6 +161,7 @@ export function buildSessions(history = [], chats = [], opts = {}) {
         cur._domains.add(row.domain);
       }
     } else if (ev.kind === KIND_SEARCH) {
+      cur._historyRows.push(row);
       cur._searchCount++;
       const queryText = row.searchQuery || row.title;
       if (queryText) {
@@ -185,6 +191,7 @@ export function buildSessions(history = [], chats = [], opts = {}) {
     chat_count: s.chats.length,
     total_view_time_ms: s._totalViewTimeMs,
     chats: s.chats,
+    history_rows: s._historyRows,
     history_source_ids: [...s._urlHashes],
     conversation_source_ids: [...s._convIds],
     domains: [...s._domains],
