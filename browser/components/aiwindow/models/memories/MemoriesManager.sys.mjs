@@ -7,7 +7,7 @@ import {
   countRecentVisits,
 } from "moz-src:///browser/components/aiwindow/models/memories/MemoriesHistorySource.sys.mjs";
 import { getRecentChats } from "./MemoriesChatSource.sys.mjs";
-import { buildSessions } from "./MemoriesSessions.sys.mjs";
+import { buildTemporalSessionBundles } from "./MemoriesSessions.sys.mjs";
 import { runHeuristicGate } from "./MemoriesSessionGate.sys.mjs";
 import {
   MODEL_FEATURES,
@@ -142,7 +142,7 @@ const _sensitiveInfoDetector = new SensitiveInfoDetector();
  * advances `processedThroughMs` monotonically as batches complete, so an
  * ascending run keeps that watermark contiguous with the work actually done.
  *
- * @param {Array<object>} sessions  Gated session bundles from `buildSessions`
+ * @param {Array<object>} sessions  Gated session bundles from `buildTemporalSessionBundles`
  * @param {number} maxSessions      Hard cap on sessions handed to the pipeline
  * @returns {Array<object>}
  *        At most `maxSessions` sessions, ascending by `session_end_ms`.
@@ -364,7 +364,7 @@ export class MemoriesManager {
    *  2. Reads the single {@link getLastSessionMemoryTimestamp} watermark and
    *     pulls recent history rows and/or chat messages since it (delta), or a
    *     full lookup on first run. Disabled sources contribute `[]`.
-   *  3. Builds unified sessions via {@link buildSessions}, drops sessions the
+   *  3. Builds unified sessions via {@link buildTemporalSessionBundles}, drops sessions the
    *     heuristic gate marks `SKIP`, and keeps only the most recent
    *     {@link MAX_SESSIONS_FIRST_RUN} (first run) or
    *     {@link MAX_SESSIONS_DELTA_RUN} (delta) survivors, so one run cannot
@@ -428,7 +428,7 @@ export class MemoriesManager {
       throw e;
     }
 
-    const sessions = buildSessions(historyRows, chatMessages);
+    const sessions = buildTemporalSessionBundles(historyRows, chatMessages);
     const gatedSessions = sessions.filter(
       session => runHeuristicGate(session).decision !== GATE_SKIP
     );

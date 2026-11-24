@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * Heuristic gate for session bundles produced by `buildSessions`.
+ * Heuristic gate for session bundles produced by `buildTemporalSessionBundles`.
  *
  * `runHeuristicGate(session)` returns a binary decision (`KEEP` or `SKIP`)
  * so the orchestrator can drop sessions that are structurally guaranteed
@@ -39,7 +39,7 @@ import {
  * Decide whether a session bundle should be processed by the memory
  * pipeline or dropped as trivial.
  *
- * @param {object} session  A session bundle produced by `buildSessions`.
+ * @param {object} session  A session bundle produced by `buildTemporalSessionBundles`.
  * @returns {{decision: "KEEP"|"SKIP", reason: string}}
  *   `KEEP` means the session is worth running through downstream LLM
  *   steps. `SKIP` means drop it. `reason` is a short string suitable for

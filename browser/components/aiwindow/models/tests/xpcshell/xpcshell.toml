@@ -21,6 +21,10 @@ firefox-appdir = "browser"
 
 ["test_Memories.js"]
 
+["test_MemoriesAction.js"]
+
+["test_MemoriesActivityUses.js"]
+
 ["test_MemoriesChatSource.js"]
 
 ["test_MemoriesHistorySource.js"]

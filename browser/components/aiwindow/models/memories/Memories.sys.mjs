@@ -6,14 +6,14 @@
  * This module defines functions to generate, filter, and merge memories.
  *
  * The primary method is `runSessionMemoryPipeline`, which orchestrates the
- * pipeline over a batch of unified session bundles (see `buildSessions`):
+ * pipeline over a batch of unified session bundles (see `buildTemporalSessionBundles`):
  * 1. Generates initial memories, one LLM call per chunk of <=MAX_SESSIONS_PER_BATCH sessions
  * 2. Filters out low-quality (generic/ephemeral) AND sensitive memories (one global call)
  * 3. Returns the final memory objects plus the watermark the caller should advance to
  *
  * `runSessionMemoryPipeline` requires:
  * 1. `conversation`: a Conversation instance, reused across every LLM call (each step clears messages before setSystemMessage / addUserMessage)
- * 2. `sessions`: gate-filtered session bundles from `buildSessions`
+ * 2. `sessions`: gate-filtered session bundles from `buildTemporalSessionBundles`
  */
 
 import {
@@ -126,7 +126,7 @@ export function setGenerationRunError(stats, stage, error) {
  * it would only wedge the pipeline.
  *
  * @param {Conversation} conversation           Conversation reused across the pipeline (cleared between calls)
- * @param {Array<object>} sessions              Session bundles from `buildSessions` (gate-filtered by the caller)
+ * @param {Array<object>} sessions              Session bundles from `buildTemporalSessionBundles` (gate-filtered by the caller)
  * @param {object} [opts]
  * @param {number} [opts.batchSize]             Max sessions per generation call
  * @param {number} [opts.maxBatchRetries]       Max retries per batch per generation call
@@ -431,7 +431,7 @@ export function getFormattedMemoryAttributeList(attributeName) {
  * occurred together. Source IDs are intentionally NOT rendered: they stay
  * client-side and are never sent to the LLM.
  *
- * @param {Array<object>} sessions  Session bundles produced by `buildSessions`
+ * @param {Array<object>} sessions  Session bundles produced by `buildTemporalSessionBundles`
  * @returns {string}                Prompt-ready text, one block per session
  */
 export function renderSessionsForPrompt(sessions) {
@@ -575,7 +575,7 @@ function deriveSource(evidence) {
  * conversation source IDs are credited to the memory.
  *
  * @param {Array<object>} evidence  Evidence items with verbatim `value` strings
- * @param {Array<object>} sessions  The batch's session bundles from `buildSessions`
+ * @param {Array<object>} sessions  The batch's session bundles from `buildTemporalSessionBundles`
  * @returns {{history_source_ids: Array<string|number>, conversation_source_ids: Array<string>}}
  */
 function attributeSourceIds(evidence, sessions) {

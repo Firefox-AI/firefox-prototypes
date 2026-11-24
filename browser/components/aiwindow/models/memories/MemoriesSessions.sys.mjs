@@ -2,10 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { toAction } from "./MemoriesAction.sys.mjs";
+
 /**
  * Cross-source sessionization for memory generation.
  *
- * `buildSessions` merges history visits, searches, and chat messages into a
+ * `buildTemporalSessionBundles` merges history visits, searches, and chat messages into a
  * single timestamped event stream and groups them into sessions by gap and
  * maximum session length. A downstream LLM step processes one session at a
  * time, so the model sees browsing context and chat context that occurred
@@ -85,7 +87,11 @@ const KIND_CHAT = "chat";
  *   the input history rows (visits and searches) in time order; they are the
  *   same objects the caller passed in.
  */
-export function buildSessions(history = [], chats = [], opts = {}) {
+export function buildTemporalSessionBundles(
+  history = [],
+  chats = [],
+  opts = {}
+) {
   const gapMs = (opts.gapSec ?? DEFAULT_GAP_SEC) * MS_PER_SEC;
   const maxSessionMs =
     (opts.maxSessionSec ?? DEFAULT_MAX_SESSION_SEC) * MS_PER_SEC;
@@ -204,4 +210,307 @@ function getMessageTimestampMs(msg) {
   return typeof msg.createdDate === "number"
     ? msg.createdDate
     : (msg.createdDate?.getTime?.() ?? NaN);
+}
+
+/**
+ * @typedef {object} ActivityRecord
+ * @property {string} id Exact primary key from the owning store.
+ * @property {number} anchorMs Caller-selected anchor in epoch milliseconds.
+ */
+
+/**
+ * @typedef {object} ActivityRecords
+ * @property {ActivityRecord[]} visits Selected Places visit records.
+ * @property {ActivityRecord[]} interactions Selected Places interaction records.
+ * @property {ActivityRecord[]} userMessages Selected ChatStore user messages.
+ */
+
+/**
+ * @typedef {object} UseRef
+ * @property {"places_visit" | "places_interaction" | "chat_message"} source_type
+ *   Owning record type.
+ * @property {string} id Exact primary key from that store.
+ */
+
+/** @typedef {ActivityRecord & UseRef} Use */
+
+/**
+ * Create one use per record, retaining any extra evidence supplied by the caller.
+ *
+ * @param {ActivityRecords} records The source records and linking context.
+ * @returns {Use[]} Uses in visit, interaction, and message order.
+ */
+export function prepareUses({ visits, interactions, userMessages }) {
+  const uses = [];
+  for (const [source_type, records] of [
+    ["places_visit", visits],
+    ["places_interaction", interactions],
+    ["chat_message", userMessages],
+  ]) {
+    for (const record of records) {
+      if (
+        typeof record.id !== "string" ||
+        !record.id ||
+        (source_type !== "chat_message" &&
+          !/^(?:0|-?[1-9]\d*)$/.test(record.id))
+      ) {
+        throw new TypeError(`Invalid ${source_type} record key`);
+      }
+      if (!Number.isSafeInteger(record.anchorMs)) {
+        throw new TypeError(`Invalid ${source_type} epoch millisecond anchor`);
+      }
+      uses.push({ ...record, source_type });
+    }
+  }
+  return uses;
+}
+
+/**
+ * @typedef {object} ActivityEdge
+ * @property {UseRef} from First endpoint of the edge.
+ * @property {UseRef} to Second endpoint of the edge.
+ */
+
+/**
+ * @param {UseRef} ref The referenced use.
+ * @returns {string} An index key for the typed reference.
+ */
+function useKey({ source_type, id }) {
+  return JSON.stringify([source_type, id]);
+}
+
+/**
+ * @param {Use[]} uses The prepared activity.
+ * @returns {Map<string, Use>} Uses indexed by their typed references.
+ * @throws {TypeError} If a typed reference occurs more than once.
+ */
+function indexUses(uses) {
+  const byKey = new Map();
+  for (const use of uses) {
+    const key = useKey(use);
+    if (byKey.has(key)) {
+      throw new TypeError(`Duplicate use ${key}`);
+    }
+    byKey.set(key, use);
+  }
+  return byKey;
+}
+
+/**
+ * Find connected components of the supplied undirected edges.
+ *
+ * @param {Use[]} uses Prepared activity, including linking context.
+ * @param {ActivityEdge[]} edges Links between uses.
+ * @returns {{groups: UseRef[][], useToAssignedComponent: Map<string, string>}}
+ *   Groups in first occurrence order and a map from each use key to its
+ *   structural component's representative use key.
+ * @throws {TypeError} If a use is duplicated or an endpoint is unknown.
+ */
+function connectedComponents(uses, edges) {
+  const byKey = indexUses(uses);
+  const parents = new Map();
+  for (const key of byKey.keys()) {
+    parents.set(key, key);
+  }
+
+  function findRoot(key) {
+    let parent = parents.get(key);
+    while (key !== parent) {
+      const grandparent = parents.get(parent);
+      parents.set(key, grandparent);
+      key = grandparent;
+      parent = parents.get(key);
+    }
+    return key;
+  }
+
+  for (const { from, to } of edges) {
+    const fromKey = useKey(from);
+    const toKey = useKey(to);
+    if (!parents.has(fromKey) || !parents.has(toKey)) {
+      throw new TypeError("An edge references an unknown use");
+    }
+    parents.set(findRoot(fromKey), findRoot(toKey));
+  }
+
+  const groups = new Map();
+  for (const [key, { source_type, id }] of byKey) {
+    const root = findRoot(key);
+    parents.set(key, root);
+    if (!groups.has(root)) {
+      groups.set(root, []);
+    }
+    groups.get(root).push({ source_type, id });
+  }
+  return { groups: [...groups.values()], useToAssignedComponent: parents };
+}
+
+/**
+ * @callback MergeSemanticGroups
+ * @param {UseRef[][]} groups Read-only structural groups.
+ * @param {Use[]} uses Read-only prepared activity and evidence.
+ * @returns {UseRef[][]} Groups formed by combining whole structural groups.
+ */
+
+/**
+ * Group activity by connectivity and optionally merge whole groups.
+ *
+ * @param {Use[]} uses Prepared activity, including linking context.
+ * @param {ActivityEdge[]} edges Undirected links between uses.
+ * @param {MergeSemanticGroups} [semanticMerge] Optional semantic merge.
+ * @returns {UseRef[][]} Structural groups or the validated merge result.
+ * @throws {TypeError} If uses, edges, or merge membership are invalid.
+ */
+export function groupUses(uses, edges, semanticMerge) {
+  const { groups, useToAssignedComponent } = connectedComponents(uses, edges);
+  if (semanticMerge === undefined) {
+    return groups;
+  }
+
+  const mergedGroups = semanticMerge(groups, uses);
+  validateSemanticMerge(mergedGroups, useToAssignedComponent);
+  return mergedGroups;
+}
+
+/**
+ * Check that the merge returns every use exactly once and keeps each original
+ * structural component together. Multiple components can share an output group.
+ *
+ * @param {UseRef[][]} mergedGroups Groups returned by the semantic merge.
+ * @param {Map<string, string>} useToAssignedComponent Maps each use key to its
+ *   original component's representative use key. Entries are removed as uses
+ *   are checked, so any remaining keys are omissions.
+ * @throws {TypeError} If groups or their membership are invalid.
+ */
+function validateSemanticMerge(mergedGroups, useToAssignedComponent) {
+  if (!Array.isArray(mergedGroups)) {
+    throw new TypeError("The semantic merge must return an array of groups");
+  }
+
+  const componentToAssignedGroup = new Map();
+  for (const [groupIndex, group] of mergedGroups.entries()) {
+    if (!Array.isArray(group) || !group.length) {
+      throw new TypeError("A group must be a nonempty array of use references");
+    }
+    for (const ref of group) {
+      const key = useKey(ref);
+      const component = useToAssignedComponent.get(key);
+      if (!useToAssignedComponent.delete(key)) {
+        throw new TypeError(
+          `A group references an unknown or repeated use ${key}`
+        );
+      }
+      if (
+        componentToAssignedGroup.has(component) &&
+        componentToAssignedGroup.get(component) !== groupIndex
+      ) {
+        throw new TypeError("The semantic merge splits a structural group");
+      }
+      componentToAssignedGroup.set(component, groupIndex);
+    }
+  }
+  if (useToAssignedComponent.size) {
+    throw new TypeError("The semantic merge omits uses");
+  }
+}
+
+/**
+ * @typedef {object} FinalizationDecision
+ * @property {UseRef} ref Member to retain in the group.
+ * @property {number} activeTimeMs Attributed active time in milliseconds.
+ */
+
+/**
+ * @callback FinalizeActivity
+ * @param {Use[]} members The resolved group members.
+ * @returns {FinalizationDecision[]} The retained members and their attributed
+ *   time. Each recorded measurement may be attributed at most once.
+ */
+
+/**
+ * @typedef {object} FinalizedMember
+ * @property {number} anchorMs Original member anchor in epoch milliseconds.
+ * @property {number} activeTimeMs Attributed active time in milliseconds.
+ * @property {import("./MemoriesAction.sys.mjs").Source} source
+ *   Reference to the underlying record.
+ */
+
+/**
+ * Apply member selection and time attribution without changing the partition.
+ *
+ * @param {UseRef[][]} groups The validated partition from `groupUses`.
+ * @param {Use[]} uses The prepared activity.
+ * @param {FinalizeActivity} policy Function that selects and attributes members.
+ * @returns {FinalizedMember[][]} Ordered groups after dropping empty results.
+ * @throws {TypeError} If a reference is invalid or attributed time is invalid.
+ */
+export function finalizeGroups(groups, uses, policy) {
+  const byKey = indexUses(uses);
+  const finalizedGroups = [];
+  for (const group of groups) {
+    const members = new Map();
+    for (const ref of group) {
+      const key = useKey(ref);
+      const use = byKey.get(key);
+      if (!use) {
+        throw new TypeError(`A group references an unknown use ${key}`);
+      }
+      members.set(key, use);
+    }
+
+    const retained = new Map();
+    for (const { ref, activeTimeMs } of policy([...members.values()])) {
+      const key = useKey(ref);
+      if (!members.has(key) || retained.has(key)) {
+        throw new TypeError(
+          `A policy retained a nonmember or repeated use ${key}`
+        );
+      }
+      if (!Number.isSafeInteger(activeTimeMs) || activeTimeMs < 0) {
+        throw new TypeError(`Invalid attributed active time for use ${key}`);
+      }
+      retained.set(key, activeTimeMs);
+    }
+
+    const finalized = [];
+    for (const [key, { anchorMs, source_type, id }] of members) {
+      if (retained.has(key)) {
+        finalized.push({
+          anchorMs,
+          activeTimeMs: retained.get(key),
+          source: { source_type, source_id: id },
+        });
+      }
+    }
+    if (finalized.length) {
+      finalizedGroups.push(finalized);
+    }
+  }
+  return finalizedGroups;
+}
+
+/**
+ * @callback BuildActivityEdges
+ * @param {Use[]} uses The prepared activity.
+ * @returns {ActivityEdge[]} Links between uses.
+ */
+
+/**
+ * Build Actions from recorded activity and caller-supplied grouping policies.
+ *
+ * @param {ActivityRecords} records The selected records and linking context.
+ * @param {object} options The functions for each stage.
+ * @param {BuildActivityEdges} options.buildEdges Edge construction.
+ * @param {MergeSemanticGroups} [options.semanticMerge] Optional merge of structural groups.
+ * @param {FinalizeActivity} options.finalizePolicy Member selection and time attribution.
+ * @returns {import("./MemoriesAction.sys.mjs").Action[]} One Action per
+ *   nonempty finalized group.
+ */
+export function buildSessions(
+  records,
+  { buildEdges, semanticMerge, finalizePolicy }
+) {
+  const uses = prepareUses(records);
+  const groups = groupUses(uses, buildEdges(uses), semanticMerge);
+  return finalizeGroups(groups, uses, finalizePolicy).map(toAction);
 }

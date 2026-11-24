@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-const { buildSessions } = ChromeUtils.importESModule(
+const { buildTemporalSessionBundles } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/models/memories/MemoriesSessions.sys.mjs"
 );
 
@@ -37,13 +37,17 @@ function chat(timestampMs, extra = {}) {
 }
 
 add_task(function test_empty_inputs_return_empty_array() {
-  Assert.deepEqual(buildSessions(), [], "no args → []");
-  Assert.deepEqual(buildSessions([], []), [], "empty arrays → []");
+  Assert.deepEqual(buildTemporalSessionBundles(), [], "no args → []");
+  Assert.deepEqual(
+    buildTemporalSessionBundles([], []),
+    [],
+    "empty arrays → []"
+  );
 });
 
 add_task(function test_single_visit_makes_one_session() {
   const t = 1_700_000_000_000;
-  const sessions = buildSessions(
+  const sessions = buildTemporalSessionBundles(
     [visit(t, { urlHash: 42, domain: "a.com", title: "A" })],
     []
   );
@@ -68,9 +72,13 @@ add_task(function test_visits_within_gap_merge_into_one_session() {
     visit(t + 120 * MS, { urlHash: 1, domain: "a.com", title: "A" }),
   ];
   // Passed out of time order: history_rows comes back sorted.
-  const sessions = buildSessions([rows[2], rows[0], rows[1]], [], {
-    gapSec: 900,
-  });
+  const sessions = buildTemporalSessionBundles(
+    [rows[2], rows[0], rows[1]],
+    [],
+    {
+      gapSec: 900,
+    }
+  );
   Assert.equal(sessions.length, 1, "all within gap → 1 session");
   const s = sessions[0];
   Assert.equal(s.visit_count, 3, "raw event count, not dedup");
@@ -86,7 +94,7 @@ add_task(function test_gap_exceeded_splits_into_two_sessions() {
   const t = 1_700_000_000_000;
   const a = visit(t);
   const b = visit(t + 1000 * MS);
-  const sessions = buildSessions([a, b], [], { gapSec: 900 });
+  const sessions = buildTemporalSessionBundles([a, b], [], { gapSec: 900 });
   Assert.equal(sessions.length, 2, "gap > 900s → 2 sessions");
   Assert.deepEqual(sessions[0].history_rows, [a], "row a stays in session 0");
   Assert.deepEqual(sessions[1].history_rows, [b], "row b starts session 1");
@@ -101,7 +109,7 @@ add_task(function test_max_session_length_forces_split() {
   for (let i = 0; i < 10; i++) {
     history.push(visit(t + i * MS));
   }
-  const sessions = buildSessions(history, [], {
+  const sessions = buildTemporalSessionBundles(history, [], {
     gapSec: 900,
     maxSessionSec: 5,
   });
@@ -124,7 +132,7 @@ add_task(function test_max_session_length_forces_split() {
 
 add_task(function test_history_and_chat_merge_in_time_order() {
   const t = 1_700_000_000_000;
-  const sessions = buildSessions(
+  const sessions = buildTemporalSessionBundles(
     [visit(t), visit(t + 60 * MS)],
     [chat(t + 30 * MS, { convId: "c-alpha" })],
     { gapSec: 900 }
@@ -138,7 +146,7 @@ add_task(function test_history_and_chat_merge_in_time_order() {
 
 add_task(function test_source_ids_are_separated_and_deduped() {
   const t = 1_700_000_000_000;
-  const sessions = buildSessions(
+  const sessions = buildTemporalSessionBundles(
     [visit(t, { urlHash: 7 }), visit(t + 10 * MS, { urlHash: 7 })],
     [
       chat(t + 5 * MS, { convId: "c1" }),
@@ -158,7 +166,7 @@ add_task(function test_source_ids_are_separated_and_deduped() {
 
 add_task(function test_search_rows_populate_search_queries() {
   const t = 1_700_000_000_000;
-  const sessions = buildSessions(
+  const sessions = buildTemporalSessionBundles(
     [search(t, { title: "firefox release notes" }), visit(t + 5 * MS)],
     []
   );
@@ -176,7 +184,7 @@ add_task(function test_search_rows_populate_search_queries() {
 
 add_task(function test_skips_rows_with_invalid_timestamps() {
   const t = 1_700_000_000_000;
-  const sessions = buildSessions(
+  const sessions = buildTemporalSessionBundles(
     [
       visit(t),
       { source: "history", visitDateMicros: NaN, urlHash: 99 },
