@@ -384,6 +384,27 @@ export function expandUrlTokensInToolParams(toolParams, tokenToUrl) {
 }
 
 /**
+ * Return the URLs of Markdown links and autolinks.
+ *
+ * @param {string} text The message body.
+ * @returns {Set<string>} Unique link targets.
+ */
+export function getMarkdownLinks(text) {
+  const urls = new Set();
+  for (const token of lazy.md.parse(text, {})) {
+    for (const child of token.children ?? []) {
+      if (child.type === "link_open") {
+        const href = child.attrGet("href");
+        if (href && URL.parse(href)) {
+          urls.add(href);
+        }
+      }
+    }
+  }
+  return urls;
+}
+
+/**
  * Recursively extracts URLs from message content and adds them to the conversation's
  * map of tokens to URLs.
  *
@@ -408,18 +429,7 @@ function constructUrlTokensFromMessageContent(content, conversation, role) {
   }
 
   if (typeof content === "string") {
-    const urls = new Set();
-    for (const tok of lazy.md.parse(content, {})) {
-      for (const child of tok.children ?? []) {
-        if (child.type === "link_open") {
-          const href = child.attrGet("href");
-          if (href && URL.parse(href)) {
-            urls.add(href);
-          }
-        }
-      }
-    }
-    for (const url of urls) {
+    for (const url of getMarkdownLinks(content)) {
       conversation.convertUrlToToken(url);
     }
   } else if (Array.isArray(content)) {
