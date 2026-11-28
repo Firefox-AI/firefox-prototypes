@@ -13,6 +13,7 @@ DIRS += [
 MOZ_SRC_FILES += [
     "Memories.sys.mjs",
     "MemoriesAction.sys.mjs",
+    "MemoriesActivityEvaluation.sys.mjs",
     "MemoriesChatSource.sys.mjs",
     "MemoriesConstants.sys.mjs",
     "MemoriesHistorySource.sys.mjs",

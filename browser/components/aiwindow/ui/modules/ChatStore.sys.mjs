@@ -70,6 +70,7 @@ import {
   DB_FILE_NAME,
   PREF_BRANCH,
   CONVERSATION_STATUS,
+  MESSAGE_ROLE,
   TOOL_RESULT_TYPE,
 } from "./AIWindowConstants.sys.mjs";
 
@@ -599,6 +600,36 @@ class ChatStore extends SQLiteStoreBase {
     let rows = await this.connection.executeCached(sql, params);
 
     return parseMessageRows(rows);
+  }
+
+  /**
+   * Read the identities and timestamps of user messages for activity grouping.
+   *
+   * @param {number} cutoffMs Inclusive start in epoch milliseconds.
+   * @param {number} endMs Exclusive end in epoch milliseconds.
+   * @returns {Promise<object[]>} Message keys, conversation keys, and anchors.
+   */
+  async getActivityMessages(cutoffMs, endMs) {
+    await this.ensureDatabase();
+    const rows = await this.connection.executeCached(
+      `SELECT message_id, m.conv_id, m.created_date
+       FROM message m JOIN conversation c ON c.conv_id = m.conv_id
+       WHERE m.role = :role AND m.is_active_branch = 1
+         AND c.status != :deleted
+         AND m.created_date >= :cutoffMs AND m.created_date < :endMs
+       ORDER BY m.created_date, m.message_id`,
+      {
+        cutoffMs,
+        endMs,
+        role: MESSAGE_ROLE.USER,
+        deleted: CONVERSATION_STATUS.DELETED,
+      }
+    );
+    return rows.map(row => ({
+      id: row.getResultByName("message_id"),
+      convId: row.getResultByName("conv_id"),
+      anchorMs: Number(row.getResultByName("created_date")),
+    }));
   }
 
   /**
