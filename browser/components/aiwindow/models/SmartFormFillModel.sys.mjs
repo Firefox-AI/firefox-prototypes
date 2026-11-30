@@ -15,6 +15,11 @@ import {
   loadPrompt,
 } from "moz-src:///browser/components/aiwindow/models/PromptLoader.sys.mjs";
 import {
+  PDF_PROMPT_VERSION,
+  PDF_VALUE_GENERATION_SYSTEM_PROMPT,
+  PDF_VALUE_GENERATION_USER_TEMPLATE,
+} from "moz-src:///browser/components/aiwindow/models/SmartFormFillPdfPrompt.sys.mjs";
+import {
   expandUrlTokens,
   stripUnresolvedUrlTokens,
   UrlTokenizer,
@@ -171,6 +176,8 @@ import {
  * @property {Array<FieldDataForValueGen>} fields List of fields to fill
  * @property {Array<Candidate>} candidates List of local value candidates
  * @property {Context} context Current page context data
+ * @property {boolean} [pdf] Whether the fields are those of a PDF page, which
+ * come with their position and the page's printed text rather than a label
  */
 
 /**
@@ -414,16 +421,24 @@ async function generateFormValuesBatch(
 
   const model = conversation.engine.model;
   const [{ prompt: systemPrompt, version }, { prompt: userPromptTemplate }] =
-    await Promise.all([
-      loadPrompt(MODEL_FEATURES.SMART_FORM_FILL, {
-        module: "value-generation-system-instructions",
-        model,
-      }),
-      loadPrompt(MODEL_FEATURES.SMART_FORM_FILL, {
-        module: "value-generation-user-data",
-        model,
-      }),
-    ]);
+    request.pdf
+      ? [
+          {
+            prompt: PDF_VALUE_GENERATION_SYSTEM_PROMPT,
+            version: PDF_PROMPT_VERSION,
+          },
+          { prompt: PDF_VALUE_GENERATION_USER_TEMPLATE },
+        ]
+      : await Promise.all([
+          loadPrompt(MODEL_FEATURES.SMART_FORM_FILL, {
+            module: "value-generation-system-instructions",
+            model,
+          }),
+          loadPrompt(MODEL_FEATURES.SMART_FORM_FILL, {
+            module: "value-generation-user-data",
+            model,
+          }),
+        ]);
   signal?.throwIfAborted();
 
   const url = tokenizeUrl(urlTokenizer, request.page.url);

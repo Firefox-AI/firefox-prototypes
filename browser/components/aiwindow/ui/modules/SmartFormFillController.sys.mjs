@@ -9,6 +9,8 @@ const lazy = XPCOMUtils.declareLazy({
   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
   MAX_SELECTED_TABS:
     "chrome://browser/content/aiwindow/modules/SmartFormFillConstants.mjs",
+  getLocalFileTabs:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillSources.sys.mjs",
   getTabList: "moz-src:///browser/components/aiwindow/models/Tools.sys.mjs",
   FormAutofill: "resource://autofill/FormAutofill.sys.mjs",
   formAutofillStorage: "resource://autofill/FormAutofillStorage.sys.mjs",
@@ -19,6 +21,8 @@ const lazy = XPCOMUtils.declareLazy({
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
   SmartFormFillModel:
     "moz-src:///browser/components/aiwindow/models/SmartFormFillModel.sys.mjs",
+  SmartFormFillPdf:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillPdf.sys.mjs",
   maxTabs: { pref: "browser.smartwindow.smartformfill.maxTabs" },
 });
 
@@ -28,6 +32,7 @@ const lazy = XPCOMUtils.declareLazy({
 /** @typedef {import("moz-src:///browser/components/aiwindow/models/SmartFormFillModel.sys.mjs").ClassifyFieldsRequestBody} ClassifyFieldsRequestBody */
 /** @typedef {import("moz-src:///browser/components/aiwindow/models/SmartFormFillModel.sys.mjs").FieldData} FieldData */
 /** @typedef {import("moz-src:///browser/components/aiwindow/models/SmartFormFillModel.sys.mjs").FieldDataForClassification} FieldDataForClassification */
+/** @typedef {import("moz-src:///browser/components/aiwindow/models/SmartFormFillModel.sys.mjs").FieldValue} FieldValue */
 /** @typedef {import("moz-src:///browser/components/aiwindow/models/SmartFormFillModel.sys.mjs").GenerateFormValuesResponse} GenerateFormValuesResponse */
 /** @typedef {import("moz-src:///browser/components/aiwindow/models/SmartFormFillModel.sys.mjs").PageInfo} PageInfo */
 /** @typedef {import("moz-src:///browser/components/aiwindow/models/SmartFormFillModel.sys.mjs").RelevantTabsResponse} RelevantTabsResponse */
@@ -35,6 +40,7 @@ const lazy = XPCOMUtils.declareLazy({
 /** @typedef {import("moz-src:///browser/components/aiwindow/models/SmartFormFillModel.sys.mjs").TabData} TabData */
 /** @typedef {import("moz-src:///browser/components/aiwindow/models/SmartFormFillModel.sys.mjs").RelevantTab} RelevantTab */
 /** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillDocument.sys.mjs").FormData} FormData */
+/** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillDocument.sys.mjs").PageLayout} PageLayout */
 /** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillTelemetry.sys.mjs").RequestObserver} RequestObserver */
 
 /**
@@ -83,11 +89,49 @@ const FILL_CONFIDENCE_THRESHOLD = "medium";
 // the lowest confidence allowed for tab relevance
 const TAB_RELEVANCE_THRESHOLD = "medium";
 
+// The values of a saved address offered when filling a PDF page.
+const PDF_CANDIDATE_TYPES = [
+  "name",
+  "given-name",
+  "additional-name",
+  "family-name",
+  "organization",
+  "street-address",
+  "address-line1",
+  "address-line2",
+  "address-level2",
+  "address-level1",
+  "postal-code",
+  "country",
+  "tel",
+  "email",
+];
+
+const CANDIDATE_TOKEN_REGEX = /§[A-Z0-9_]+§/g;
+const WORD_REGEX = /[\p{L}\p{N}]+/gu;
+
+// Bounds what a PDF page reported by the content process adds to a request.
+const MAX_PDF_PAGE_TEXT_LENGTH = 100000;
+const MAX_PDF_TOOLTIP_LENGTH = 200;
+const MAX_PDF_NEARBY_TEXT = 6;
+
 /**
  * @typedef {{
  *   id: string,
  * }} SelectedTab
  */
+
+/**
+ * @param {string} url
+ * @returns {string} The address to give the model. A local file is reduced to
+ * its name, because the folders above it describe the user's machine.
+ */
+function toModelUrl(url) {
+  const parsed = URL.parse(url);
+  return parsed?.protocol === "file:"
+    ? `file:///${parsed.pathname.split("/").pop()}`
+    : url;
+}
 
 const REQUEST_RETRY_BASE_DELAY_MS = 1000;
 const REQUEST_RETRY_JITTER_MS = 250;
@@ -177,14 +221,24 @@ export class SmartFormFillController {
   #requestObserver;
 
   /**
+   * Whether local files open in tabs can be sources, as they can for a PDF.
+   *
+   * @type {boolean}
+   */
+  #localSources;
+
+  /**
    * Creates a controller for Smart Form Fill
    *
    * @param {PageInfo} pageInfo The page info for the tab
    * @param {RequestObserver} observer Notified of the requests this controller
    * dispatches
+   * @param {boolean} localSources Whether local files open in tabs can be
+   * sources
    */
-  constructor(pageInfo, observer) {
+  constructor(pageInfo, observer, localSources) {
     this.#pageInfo = pageInfo;
+    this.#localSources = localSources;
     this.#formDataById = new Map();
     this.#requestObserver = observer;
     this.#tabCounter = 0;
@@ -238,12 +292,24 @@ export class SmartFormFillController {
   }
 
   /**
+   * Caches a form whose values are generated without the metadata requests.
+   *
+   * @param {FormData} formData
+   */
+  registerForm(formData) {
+    this.#setFormData(formData);
+    this.#ensureTabData();
+  }
+
+  /**
    * Requests and caches relevant tabs for one form.
    *
    * @param {FormData} formData Form for which tabs should be selected.
+   * @param {PageLayout | null} [pdfLayout] The layout of the page when the form
+   * is a PDF page, whose fields are described by their captions
    * @returns {Promise<RelevantTabsResponse>}
    */
-  async findRelevantTabs(formData) {
+  async findRelevantTabs(formData, pdfLayout = null) {
     this.#setFormData(formData);
     this.#ensureTabData();
 
@@ -254,7 +320,12 @@ export class SmartFormFillController {
 
     try {
       return await this.#requestWithRetries(
-        () => this.#findRelevantTabsForForm(formData, abortController.signal),
+        () =>
+          this.#findRelevantTabsForForm(
+            formData,
+            abortController.signal,
+            pdfLayout
+          ),
         abortController.signal
       );
     } finally {
@@ -355,6 +426,8 @@ export class SmartFormFillController {
    * @param {Array<SelectedTab>} selectedTabs
    * @param {Map<string, string>} tabContentById
    * @param {string} pageText
+   * @param {PageLayout | null} [pdfLayout] The layout of the page when the form
+   * is a PDF page, as reported by the content process
    *
    * @returns {Promise<FillFormResult | null>}
    */
@@ -363,7 +436,8 @@ export class SmartFormFillController {
     emptyFieldIds,
     selectedTabs,
     tabContentById,
-    pageText
+    pageText,
+    pdfLayout = null
   ) {
     const formData = this.#formDataById.get(formId);
     if (!formData) {
@@ -383,7 +457,8 @@ export class SmartFormFillController {
       formData.fields,
       selectedTabs,
       tabContentById,
-      pageText
+      pageText,
+      pdfLayout
     );
   }
 
@@ -398,6 +473,7 @@ export class SmartFormFillController {
    * @param {Array<SelectedTab>} selectedTabs
    * @param {Map<string, string>} tabContentById
    * @param {string} pageText
+   * @param {PageLayout | null} pdfLayout
    *
    * @returns {Promise<FillFormResult>}
    */
@@ -407,7 +483,8 @@ export class SmartFormFillController {
     formFields,
     selectedTabs,
     tabContentById,
-    pageText
+    pageText,
+    pdfLayout
   ) {
     this.#abortValueGenerationControllers.get(id)?.abort();
 
@@ -422,7 +499,7 @@ export class SmartFormFillController {
     );
 
     const task = "generate";
-    const page = this.#pageInfo;
+    const page = this.#modelPage;
 
     // NOTE: These are disabled for v0, will enable in later version
     //const relevantMemories = await this.#getMemories(page, fields);
@@ -441,26 +518,48 @@ export class SmartFormFillController {
 
       return {
         title,
-        url,
+        url: toModelUrl(url),
         tabContent: tabContentById.get(selectedTab.id) ?? "",
       };
     });
 
-    const context = { pageText, relevantTabs, memories };
+    const context = {
+      pageText: pdfLayout ? this.#getPdfPageText(pdfLayout) : pageText,
+      relevantTabs,
+      memories,
+    };
+    const sourceWords =
+      pdfLayout &&
+      new Set(
+        relevantTabs.flatMap(
+          tab => tab.tabContent.toLowerCase().match(WORD_REGEX) ?? []
+        )
+      );
 
     // Null until the request is dispatched: a failure while gathering the
     // candidates means no request was sent, so it gets no response event.
     let flow = null;
 
     try {
-      const { candidates, valuesByToken, tokensByFieldId } =
-        await this.#getCandidates(fields);
+      const { candidates, valuesByToken, tokensByFieldId } = pdfLayout
+        ? await this.#getSavedAddressCandidates()
+        : await this.#getCandidates(fields);
       abortCtrl.signal.throwIfAborted();
 
-      const request = {
-        task,
-        page,
-        fields: this.#getFieldDataForClassification(fields).map(field => {
+      const pdfFields = pdfLayout && this.#getPdfFieldData(fields, pdfLayout);
+
+      // A PDF page is filled from saved values and source tabs, so with
+      // neither, or with no field the page could be measured for, there is
+      // nothing to ask the model for.
+      if (
+        pdfLayout &&
+        (!pdfFields.length || (!candidates.length && !relevantTabs.length))
+      ) {
+        return { id, fields: [] };
+      }
+
+      const webFields = () =>
+        this.#getFieldDataForClassification(fields).map(field => {
           const classification = classifications.get(field.id);
           const { localGuess, localConfidence, ...fieldData } = field;
           let classificationConfidence = "low";
@@ -476,9 +575,15 @@ export class SmartFormFillController {
             classificationConfidence:
               classification?.confidence ?? classificationConfidence,
           };
-        }),
+        });
+
+      const request = {
+        task,
+        page,
+        fields: pdfFields || webFields(),
         candidates,
         context,
+        ...(pdfLayout && { pdf: true }),
       };
 
       const values = await lazy.SmartFormFillModel.generateFormValues(request, {
@@ -499,7 +604,9 @@ export class SmartFormFillController {
       const fillInstructions = this.#getFillInstructions(
         values,
         fields,
-        valuesByToken
+        pdfLayout
+          ? result => this.#resolveTokens(result, valuesByToken, sourceWords)
+          : result => this.#resolveAction(result, valuesByToken)
       );
 
       this.#requestObserver.onGenerateAnswered(flow, {
@@ -579,11 +686,13 @@ export class SmartFormFillController {
    *
    * @param {GenerateFormValuesResponse} values
    * @param {Array<FieldData>} fields
-   * @param {Map<string, string>} valuesByToken
+   * @param {(result: FieldValue) => string | undefined} resolveValue Turns one
+   * model result into the text to write, or nothing when it should not be
+   * written
    *
    * @returns {Array<FillInstruction>}
    */
-  #getFillInstructions(values, fields, valuesByToken) {
+  #getFillInstructions(values, fields, resolveValue) {
     const fieldIds = new Set(fields.map(field => field.id));
     const resolvedFieldIds = new Set();
     const fillInstructions = [];
@@ -598,20 +707,7 @@ export class SmartFormFillController {
         continue;
       }
 
-      let value;
-      switch (result.action) {
-        case "fill_from_token":
-          value = result.value ? valuesByToken.get(result.value) : undefined;
-          break;
-
-        case "generate":
-          value = result.value;
-          break;
-
-        default:
-          continue;
-      }
-
+      const value = resolveValue(result);
       if (!value || typeof value !== "string") {
         continue;
       }
@@ -621,6 +717,162 @@ export class SmartFormFillController {
     }
 
     return fillInstructions;
+  }
+
+  /**
+   * Resolves the value of a web form field: a single token stands for its
+   * saved value, and generated text is written as it is.
+   *
+   * @param {FieldValue} result
+   * @param {Map<string, string>} valuesByToken
+   *
+   * @returns {string | undefined}
+   */
+  #resolveAction(result, valuesByToken) {
+    switch (result.action) {
+      case "fill_from_token":
+        return result.value ? valuesByToken.get(result.value) : undefined;
+
+      case "generate":
+        return result.value;
+    }
+
+    return undefined;
+  }
+
+  /**
+   * Resolves the value of a PDF field. Offered tokens are replaced by their
+   * saved values, and whatever else the value holds must be spaces,
+   * punctuation, or words found in a source tab. Text the model made up, such
+   * as a date, traces back to neither and never reaches the page.
+   *
+   * @param {FieldValue} result
+   * @param {Map<string, string>} valuesByToken
+   * @param {Set<string>} sourceWords The lower-case words of the source tabs
+   *
+   * @returns {string | undefined}
+   */
+  #resolveTokens(result, valuesByToken, sourceWords) {
+    if (result.action === "skip" || typeof result.value !== "string") {
+      return undefined;
+    }
+
+    const leftover = result.value.replace(CANDIDATE_TOKEN_REGEX, token =>
+      valuesByToken.has(token) ? " " : token
+    );
+    if (
+      leftover.includes("§") ||
+      !(leftover.toLowerCase().match(WORD_REGEX) ?? []).every(word =>
+        sourceWords.has(word)
+      )
+    ) {
+      return undefined;
+    }
+
+    return result.value
+      .replace(CANDIDATE_TOKEN_REGEX, token => valuesByToken.get(token))
+      .trim();
+  }
+
+  /**
+   * Builds candidates for every value of the saved address the user used most
+   * recently. A PDF field has nothing for a local guess to read, so the model
+   * is offered the whole address and picks what each field asks for.
+   *
+   * @returns {Promise<CandidateResult>}
+   */
+  async #getSavedAddressCandidates() {
+    const candidates = [];
+    const valuesByToken = new Map();
+    const [address] = await this.#getSavedAddresses();
+
+    for (const type of PDF_CANDIDATE_TYPES) {
+      const saved =
+        address?.[type === "country" ? "country-name" : type] ??
+        address?.[type];
+      if (!saved || typeof saved !== "string") {
+        continue;
+      }
+
+      const token = `§${type.toUpperCase().replaceAll("-", "_")}_1§`;
+      candidates.push({ token, type });
+      valuesByToken.set(token, saved.replace(/\s*\n\s*/g, ", "));
+    }
+
+    return { candidates, valuesByToken, tokensByFieldId: new Map() };
+  }
+
+  /**
+   * Validates the printed text of a PDF page reported by the content process.
+   *
+   * @param {PageLayout} pdfLayout
+   *
+   * @returns {string} The page text, or an empty string when it is unusable
+   */
+  #getPdfPageText({ pageText }) {
+    return typeof pageText === "string" &&
+      pageText.length <= MAX_PDF_PAGE_TEXT_LENGTH
+      ? pageText
+      : "";
+  }
+
+  /**
+   * Builds model-facing data for the fields of a PDF page: what the PDF says
+   * about each field and where it sits, rebuilt from the values the content
+   * process reported so that nothing unexpected reaches the request.
+   *
+   * @param {Array<FieldData>} fields The fields to fill
+   * @param {PageLayout} pdfLayout
+   *
+   * @returns {Array<object>}
+   */
+  #getPdfFieldData(fields, pdfLayout) {
+    const isNumber = value => Number.isFinite(value);
+    const layoutById = new Map(
+      (Array.isArray(pdfLayout.fields) ? pdfLayout.fields : []).map(layout => [
+        layout?.id,
+        layout,
+      ])
+    );
+
+    return fields.flatMap(field => {
+      const layout = layoutById.get(field.id);
+      if (
+        !Array.isArray(layout?.rect) ||
+        layout.rect.length !== 4 ||
+        !layout.rect.every(isNumber) ||
+        !Array.isArray(layout.nearby)
+      ) {
+        return [];
+      }
+
+      return {
+        id: field.id,
+        name: field.name,
+        inputType: field.inputType,
+        ...(field.maxlength && { maxlength: field.maxlength }),
+        ...(typeof layout.alternativeText === "string" && {
+          alternativeText: layout.alternativeText.slice(
+            0,
+            MAX_PDF_TOOLTIP_LENGTH
+          ),
+        }),
+        rect: layout.rect,
+        nearby: layout.nearby
+          .filter(
+            near =>
+              Array.isArray(near) &&
+              typeof near[0] === "string" &&
+              isNumber(near[1])
+          )
+          .slice(0, MAX_PDF_NEARBY_TEXT)
+          .map(([textId, distance, sameTagGroup]) => [
+            textId,
+            distance,
+            sameTagGroup === true,
+          ]),
+      };
+    });
   }
 
   /**
@@ -792,7 +1044,21 @@ export class SmartFormFillController {
 
     this.#tabCounter = 0;
     this.#tabsById.clear();
-    this.#tabList = this.#getTabData(lazy.getTabList(lazy.maxTabs));
+
+    const tabs = lazy.getTabList(lazy.maxTabs);
+    if (this.#localSources) {
+      tabs.push(...lazy.getLocalFileTabs(this.#pageInfo.url));
+    }
+    this.#tabList = this.#getTabData(tabs.slice(0, lazy.maxTabs));
+  }
+
+  /**
+   * The page as described to the model.
+   *
+   * @type {PageInfo}
+   */
+  get #modelPage() {
+    return { ...this.#pageInfo, url: toModelUrl(this.#pageInfo.url) };
   }
 
   /**
@@ -891,11 +1157,24 @@ export class SmartFormFillController {
    *
    * @param {FormData} formData Form for which tabs should be selected.
    * @param {AbortSignal} signal Signal used to cancel the request.
+   * @param {PageLayout | null} pdfLayout The layout of the page when the form
+   * is a PDF page
    *
    * @returns {Promise<RelevantTabsResponse>}
    */
-  async #findRelevantTabsForForm({ id, fields }, signal) {
-    const request = this.#getRelevantTabRequestBody(fields);
+  async #findRelevantTabsForForm({ id, fields }, signal, pdfLayout) {
+    // A PDF page is filled from a saved address when no other tab is open, so
+    // there is nothing to ask the model to choose from.
+    if (
+      pdfLayout &&
+      !this.#tabList.some(tab => tab.url !== this.#pageInfo.url)
+    ) {
+      const relevantTabs = { selectedTabs: [] };
+      this.#relevantTabsByFormId.set(id, relevantTabs);
+      return relevantTabs;
+    }
+
+    const request = this.#getRelevantTabRequestBody(fields, pdfLayout);
 
     // Null until the request is dispatched: a failure while resolving the model
     // or the prompt means no request was sent, so it gets no events.
@@ -1014,7 +1293,7 @@ export class SmartFormFillController {
   #getClassifyFieldsRequestBody(fields) {
     const task = "classify";
     const enumVersion = "sff-fieldtypes-1";
-    const page = this.#pageInfo;
+    const page = this.#modelPage;
     const classificationFields = this.#getFieldDataForClassification(fields);
 
     return { task, enumVersion, page, fields: classificationFields };
@@ -1024,13 +1303,27 @@ export class SmartFormFillController {
    * Builds a relevant-tabs request.
    *
    * @param {Array<FieldData>} fields
+   * @param {PageLayout | null} pdfLayout The layout of the page when the form
+   * is a PDF page. Its fields have no label, so each is described by the
+   * caption the content process found for it.
    * @returns {RelevantTabRequestBody}
    */
-  #getRelevantTabRequestBody(fields) {
+  #getRelevantTabRequestBody(fields, pdfLayout) {
     const task = "select_tabs";
-    const page = this.#pageInfo;
-    const tabs = this.#tabList;
-    const classificationFields = this.#getFieldDataForClassification(fields);
+    const page = this.#modelPage;
+    const tabs = this.#tabList.map(tab => ({
+      ...tab,
+      url: toModelUrl(tab.url),
+    }));
+    const captions = pdfLayout
+      ? lazy.SmartFormFillPdf.getCaptions(pdfLayout)
+      : new Map();
+    const classificationFields = this.#getFieldDataForClassification(
+      fields
+    ).map(field => ({
+      ...field,
+      label: captions.get(field.id) ?? field.label,
+    }));
     const maxSelectedTabs = lazy.MAX_SELECTED_TABS;
 
     return {

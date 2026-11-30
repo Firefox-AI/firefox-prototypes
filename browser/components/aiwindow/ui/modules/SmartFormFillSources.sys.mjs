@@ -15,7 +15,12 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 /** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillAutocomplete.sys.mjs").SmartFormFillAutocompleteSource} SmartFormFillAutocompleteSource */
 
 const lazy = XPCOMUtils.declareLazy({
+  AIWindow:
+    "moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs",
+  BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   GetPageContent: "moz-src:///browser/components/aiwindow/models/Tools.sys.mjs",
+  sanitizeUntrustedContent:
+    "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs",
   MAX_SELECTED_TABS:
     "chrome://browser/content/aiwindow/modules/SmartFormFillConstants.mjs",
   SOURCE_EDITOR_RESULT:
@@ -195,20 +200,52 @@ export class SmartFormFillTabSelector {
 }
 
 /**
+ * Lists the local files open in Smart Window tabs. The general tab list leaves
+ * them out, and a PDF can be filled from them: a form saved to disk is often
+ * filled from details the user also keeps on disk.
+ *
+ * @param {string} pageUrl The page being filled, which is not its own source.
+ * @returns {Array<{url: string, title: string}>}
+ */
+export function getLocalFileTabs(pageUrl) {
+  const tabs = [];
+
+  for (const win of lazy.BrowserWindowTracker.orderedWindows) {
+    if (win.closed || !win.gBrowser || !lazy.AIWindow.isAIWindowActive(win)) {
+      continue;
+    }
+
+    for (const tab of win.gBrowser.tabs) {
+      const uri = tab.linkedBrowser?.currentURI;
+      if (uri?.schemeIs("file") && uri.spec !== pageUrl) {
+        tabs.push({
+          url: uri.spec,
+          title: lazy.sanitizeUntrustedContent(tab.label),
+        });
+      }
+    }
+  }
+
+  return tabs;
+}
+
+/**
  * Extracts the text of the page being filled and of its source tabs, which
  * share one length budget.
  *
  * @param {WindowGlobalParent} windowGlobal The page being filled.
  * @param {Array<TabData>} tabs The source tabs.
+ * @param {boolean} skipPage Whether to leave out the page being filled. A PDF
+ * page is described by its layout instead.
  * @returns {Promise<{pageText: string, tabContentById: Map<string, string>}>}
  */
-export async function getSourceTexts(windowGlobal, tabs) {
+export async function getSourceTexts(windowGlobal, tabs, skipPage) {
   const textCharLimit = Math.ceil(
-    lazy.maxPageContentLength / (tabs.length + 1)
+    lazy.maxPageContentLength / Math.max(1, tabs.length + (skipPage ? 0 : 1))
   );
   const tabContentById = new Map();
   const [pageText] = await Promise.all([
-    getPageText(windowGlobal, textCharLimit),
+    skipPage ? "" : getPageText(windowGlobal, textCharLimit),
     ...tabs.map(async ({ id, url }) => {
       const tab = lazy.GetPageContent.getTabWithURL(url);
       const tabWindowGlobal =

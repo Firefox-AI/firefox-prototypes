@@ -78,6 +78,7 @@ MOZ_SRC_FILES += [
     "modules/SmartFormFillAutocomplete.sys.mjs",
     "modules/SmartFormFillController.sys.mjs",
     "modules/SmartFormFillDocument.sys.mjs",
+    "modules/SmartFormFillPdf.sys.mjs",
     "modules/SmartFormFillReviewSession.sys.mjs",
     "modules/SmartFormFillSources.sys.mjs",
     "modules/SmartFormFillTelemetry.sys.mjs",

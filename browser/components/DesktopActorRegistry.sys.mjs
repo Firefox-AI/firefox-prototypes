@@ -984,8 +984,9 @@ let JSWINDOWACTORS = {
     },
     safeForUntrustedWebProcess: true,
 
-    // SmartFormFill should only work on HTTPS urls
-    matches: ["https://*/*"],
+    // SmartFormFill should only work on HTTPS urls, and on local files that
+    // open in the PDF viewer, which the child checks for.
+    matches: ["https://*/*", "file:///*"],
     messageManagerGroups: ["browsers"],
 
     onAddActor(register, unregister) {

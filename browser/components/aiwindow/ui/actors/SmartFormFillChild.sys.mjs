@@ -20,6 +20,9 @@ const lazy = XPCOMUtils.declareLazy({
     "resource://gre/modules/FormHistoryAutoComplete.sys.mjs",
   SmartFormFillDocument:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillDocument.sys.mjs",
+  SmartFormFillPdf:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillPdf.sys.mjs",
+  pdfEnabled: { pref: "browser.smartwindow.smartformfill.pdf.enabled" },
 });
 
 /** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillController.sys.mjs").FillFormResult} FillFormResult */
@@ -101,6 +104,13 @@ export class SmartFormFillChild extends JSWindowActorChild {
    * @returns {Promise<void>}
    */
   async handleEvent(event) {
+    if (event.type === "focusin") {
+      if (this.#smartFormFillDocument?.shouldOfferFill(event.target)) {
+        this.#showAutocompletePopup();
+      }
+      return;
+    }
+
     if (event.type !== "DOMContentLoaded") {
       return;
     }
@@ -154,6 +164,17 @@ export class SmartFormFillChild extends JSWindowActorChild {
       return;
     }
 
+    // A local file is only handled when it is a PDF.
+    if (
+      this.document.documentURIObject.schemeIs("file") &&
+      !(
+        lazy.pdfEnabled &&
+        lazy.SmartFormFillPdf.isViewer(this.document.nodePrincipal)
+      )
+    ) {
+      return;
+    }
+
     const isSmartWindow = await this.sendQuery(
       "SmartFormFill:IsSmartWindow"
     ).catch(error => {
@@ -175,6 +196,10 @@ export class SmartFormFillChild extends JSWindowActorChild {
       this.#onFieldsFilled.bind(this)
     );
     this.#registerAutocompleteFields();
+
+    if (this.#smartFormFillDocument.offersFillOnFocus) {
+      this.document.addEventListener("focusin", this);
+    }
   }
 
   /**
@@ -206,6 +231,9 @@ export class SmartFormFillChild extends JSWindowActorChild {
 
       case "SmartFormFill:GetFocusedForm":
         return this.#smartFormFillDocument.getFocusedForm();
+
+      case "SmartFormFill:GetPageLayout":
+        return this.#smartFormFillDocument.getPageLayout(data.id);
 
       case "SmartFormFill:RefreshAutocomplete":
         this.#refreshAutocomplete();

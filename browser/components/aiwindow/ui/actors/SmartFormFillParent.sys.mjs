@@ -14,6 +14,8 @@ const lazy = XPCOMUtils.declareLazy({
   NonPrivateTabs: "resource:///modules/OpenTabs.sys.mjs",
   SmartFormFillController:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillController.sys.mjs",
+  SmartFormFillPdf:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillPdf.sys.mjs",
   SmartFormFillReviewSession:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillReviewSession.sys.mjs",
   SmartFormFillTabSelector:
@@ -33,6 +35,7 @@ const lazy = XPCOMUtils.declareLazy({
   disallowedRegions: {
     pref: "browser.smartwindow.smartformfill.disallowedRegions",
   },
+  pdfEnabled: { pref: "browser.smartwindow.smartformfill.pdf.enabled" },
 });
 
 /** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillController.sys.mjs").SmartFormFillController} Controller */
@@ -40,6 +43,7 @@ const lazy = XPCOMUtils.declareLazy({
 /** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillController.sys.mjs").SelectedTab} SelectedTab */
 /** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillDocument.sys.mjs").FormData} FormData */
 /** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillDocument.sys.mjs").FocusedForm} FocusedForm  */
+/** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillDocument.sys.mjs").PageLayout} PageLayout */
 /** @typedef {import("moz-src:///browser/components/aiwindow/models/SmartFormFillModel.sys.mjs").PageInfo} PageInfo */
 /** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillAutocomplete.sys.mjs").SmartFormFillAutocompleteSource} SmartFormFillAutocompleteSource */
 /** @typedef {import("chrome://browser/content/aiwindow/modules/SmartFormFillConstants.mjs").FormReviewField} FormReviewField */
@@ -67,6 +71,11 @@ const lazy = XPCOMUtils.declareLazy({
  * @property {number} classificationRevision Revision used to reject stale
  * classification responses.
  */
+
+// Stands in for a PDF page that can no longer be measured, so that it still
+// takes the PDF path, with nothing to fill, rather than being sent as a web
+// form without labels.
+const EMPTY_PAGE_LAYOUT = Object.freeze({ pageText: "", fields: [] });
 
 const METADATA_STATUS = Object.freeze({
   IDLE: "idle",
@@ -374,7 +383,8 @@ export class SmartFormFillParent extends JSWindowActorParent {
     if (!this.#controller) {
       this.#controller = new lazy.SmartFormFillController(
         this.#getPageInfo(),
-        this.#telemetry.requestObserver
+        this.#telemetry.requestObserver,
+        this.#isPdf
       );
     }
 
@@ -394,6 +404,37 @@ export class SmartFormFillParent extends JSWindowActorParent {
 
       return null;
     });
+  }
+
+  /**
+   * Whether the managed document is the PDF viewer with PDF filling enabled.
+   * Derived here rather than taken from the content process.
+   *
+   * @type {boolean}
+   */
+  get #isPdf() {
+    return (
+      lazy.pdfEnabled &&
+      lazy.SmartFormFillPdf.isViewer(this.manager.documentPrincipal)
+    );
+  }
+
+  /**
+   * Measures the PDF page a form is on.
+   *
+   * @param {string} formId The stable form ID.
+   * @returns {Promise<PageLayout | null>}
+   */
+  #getPageLayout(formId) {
+    return this.sendQuery("SmartFormFill:GetPageLayout", { id: formId }).catch(
+      error => {
+        if (!this.#destroyed) {
+          lazy.console.error("Could not measure the PDF page", error);
+        }
+
+        return null;
+      }
+    );
   }
 
   /**
@@ -473,6 +514,13 @@ export class SmartFormFillParent extends JSWindowActorParent {
    * @param {FormMetadataState} metadata Form metadata state.
    */
   #startFormMetadataRequests(metadata) {
+    // The fields of a PDF page are not classified first: the model works out
+    // what each asks for from the page layout when it generates the values.
+    if (this.#isPdf) {
+      this.#getController().registerForm(metadata.formData);
+      metadata.classificationStatus = METADATA_STATUS.READY;
+    }
+
     if (metadata.relevantTabsStatus === METADATA_STATUS.IDLE) {
       this.#loadRelevantTabs(metadata);
     }
@@ -492,8 +540,17 @@ export class SmartFormFillParent extends JSWindowActorParent {
     const revision = metadata.relevantTabsRevision;
     metadata.relevantTabsStatus = METADATA_STATUS.LOADING;
 
-    const request = this.#getController()
-      .findRelevantTabs(metadata.formData)
+    const controller = this.#getController();
+    const request = (
+      this.#isPdf
+        ? this.#getPageLayout(metadata.formData.id).then(pdfLayout =>
+            controller.findRelevantTabs(
+              metadata.formData,
+              pdfLayout ?? EMPTY_PAGE_LAYOUT
+            )
+          )
+        : controller.findRelevantTabs(metadata.formData)
+    )
       .catch(error => {
         if (revision === metadata.relevantTabsRevision && !this.#destroyed) {
           lazy.console.error("Could not find relevant tabs", error);
@@ -577,11 +634,15 @@ export class SmartFormFillParent extends JSWindowActorParent {
       generation
     );
 
+    const pdfLayout = this.#isPdf
+      ? ((await this.#getPageLayout(focusedForm.id)) ?? EMPTY_PAGE_LAYOUT)
+      : null;
     const { pageText, tabContentById } = await lazy.getSourceTexts(
       this.manager,
       selectedTabs
         .map(({ id }) => this.#controller.getTabData(id))
-        .filter(Boolean)
+        .filter(Boolean),
+      this.#isPdf
     );
 
     if (this.#cannotApplyAutofill(generation)) {
@@ -602,7 +663,8 @@ export class SmartFormFillParent extends JSWindowActorParent {
         focusedForm.emptyFieldIds,
         selectedTabs,
         tabContentById,
-        pageText
+        pageText,
+        pdfLayout
       )
       .then(result => ({ result, error: null }))
       .catch(error => ({ result: null, error }));
@@ -644,7 +706,7 @@ export class SmartFormFillParent extends JSWindowActorParent {
     }
 
     const fields = generationResult.result
-      ? this.#getFormReviewFields(generationResult.result)
+      ? this.#getFormReviewFields(generationResult.result, pdfLayout)
       : [];
     this.#telemetry.setReviewValues(focusedForm.id, fields);
     this.#finishFormReviewGeneration(
@@ -772,15 +834,21 @@ export class SmartFormFillParent extends JSWindowActorParent {
    * review UI. Values for fields that no longer exist are omitted.
    *
    * @param {FillFormResult} result The generated form values.
+   * @param {PageLayout | null} pdfLayout The layout of the page when the form
+   *   is a PDF page. Its fields have no label, so each is shown under the
+   *   caption the content process found for it.
    *
    * @returns {Array<FormReviewField>}
    *   Current fields and their generated values to present for review.
    */
-  #getFormReviewFields(result) {
+  #getFormReviewFields(result, pdfLayout) {
     const formData = this.#formMetadataById.get(result.id)?.formData;
     const fieldDataById = new Map(
       formData?.fields.map(field => [field.id, field]) ?? []
     );
+    const captionById = pdfLayout
+      ? lazy.SmartFormFillPdf.getCaptions(pdfLayout)
+      : new Map();
     const reviewFields = [];
 
     for (const { id, value } of result.fields) {
@@ -791,7 +859,7 @@ export class SmartFormFillParent extends JSWindowActorParent {
 
       reviewFields.push({
         id,
-        label: fieldData.label ?? "",
+        label: captionById.get(id) || (fieldData.label ?? ""),
         placeholder: fieldData.placeholder ?? "",
         name: fieldData.name ?? "",
         value,

@@ -17,9 +17,12 @@ const lazy = XPCOMUtils.declareLazy({
   FormAutofillHeuristics:
     "resource://gre/modules/shared/FormAutofillHeuristics.sys.mjs",
   FormAutofillUtils: "resource://gre/modules/shared/FormAutofillUtils.sys.mjs",
+  SmartFormFillPdf:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillPdf.sys.mjs",
   SmartFormFillUtils:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillUtils.sys.mjs",
   MIN_FORM_FIELDS: { pref: "browser.smartwindow.smartformfill.minFormFields" },
+  pdfEnabled: { pref: "browser.smartwindow.smartformfill.pdf.enabled" },
 });
 
 const INPUTS_SELECTOR = "input, textarea";
@@ -48,6 +51,7 @@ const MUTATION_OBSERVER_OPTIONS = {
 
 /** @typedef {import("moz-src:///browser/components/aiwindow/models/SmartFormFillModel.sys.mjs").FieldData} FieldData */
 /** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillUtils.sys.mjs").SmartFormFillUtils} SmartFormFillUtils */
+/** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillPdf.sys.mjs").PdfFieldLayout} PdfFieldLayout */
 
 /**
  * @typedef {HTMLInputElement | HTMLTextAreaElement} SmartFormFillField
@@ -106,6 +110,13 @@ const MUTATION_OBSERVER_OPTIONS = {
  */
 
 /**
+ * @typedef {object} PageLayout What the PDF viewer rendered for one page
+ * @property {string} pageText The printed text of the page with positions
+ * @property {Array<{ id: string } & PdfFieldLayout>} fields Where each field
+ * sits and what is printed around it
+ */
+
+/**
  * @typedef {object} FillFormOperationResult
  * @property {boolean} hasErrors Whether a valid field failed to be filled.
  * @property {boolean} cancelled Whether filling was cancelled before completion.
@@ -136,6 +147,14 @@ export class SmartFormFillDocument {
    * @type {Document | null}
    */
   #doc;
+
+  /**
+   * Whether the document is the PDF viewer. Its form fields are grouped by
+   * page, and the viewer's own controls are left alone.
+   *
+   * @type {boolean}
+   */
+  #isPdf;
 
   /**
    * Nearby-text utilities for the managed document.
@@ -261,6 +280,8 @@ export class SmartFormFillDocument {
     this.#initialized = false;
     this.#destroyed = false;
     this.#doc = doc;
+    this.#isPdf =
+      lazy.pdfEnabled && lazy.SmartFormFillPdf.isViewer(doc.nodePrincipal);
     this.#utils = new lazy.SmartFormFillUtils();
     this.#forms = new Map();
     this.#formRoots = new Map();
@@ -404,7 +425,7 @@ export class SmartFormFillDocument {
       return null;
     }
 
-    const rootElement = lazy.FormLikeFactory.findRootForField(field);
+    const rootElement = this.#findRootForField(field);
     const group = this.#formRoots.get(rootElement);
     if (
       !group?.formId ||
@@ -434,6 +455,35 @@ export class SmartFormFillDocument {
       fields: formData.fields,
       emptyFieldIds,
       focusedFieldId: this.#getFieldId(field),
+    };
+  }
+
+  /**
+   * Measures the PDF page a form is on. Null for a web form, or when the page
+   * is no longer rendered.
+   *
+   * @param {string} formId The stable form ID
+   *
+   * @returns {PageLayout | null}
+   */
+  getPageLayout(formId) {
+    const group = this.#forms?.get(formId);
+    const page = group?.formLike.rootElement;
+    if (!this.#isPdf || !page?.isConnected) {
+      return null;
+    }
+
+    const { pageText, fields } = lazy.SmartFormFillPdf.getPageLayout(
+      page,
+      group.fields.filter(field => this.#isSupportedField(field))
+    );
+
+    return {
+      pageText,
+      fields: Array.from(fields, ([field, layout]) => ({
+        id: this.#getFieldId(field),
+        ...layout,
+      })),
     };
   }
 
@@ -483,8 +533,7 @@ export class SmartFormFillDocument {
             let valid = false;
             try {
               valid =
-                lazy.FormLikeFactory.findRootForField(field) ===
-                  group.formLike.rootElement &&
+                this.#findRootForField(field) === group.formLike.rootElement &&
                 this.#isSupportedField(field) &&
                 this.#isFillableField(field);
             } catch (error) {
@@ -738,12 +787,23 @@ export class SmartFormFillDocument {
 
     let group;
     try {
-      group = this.#formRoots.get(lazy.FormLikeFactory.findRootForField(field));
+      group = this.#formRoots.get(this.#findRootForField(field));
     } catch {
       return false;
     }
 
     return !!group?.formId && this.#hasEnoughEditableFields(group);
+  }
+
+  /**
+   * Whether the autocomplete popup should open as soon as a field gets focus.
+   * Nothing else offers to fill the field of a PDF, so the first click on one
+   * would otherwise show no way in.
+   *
+   * @type {boolean}
+   */
+  get offersFillOnFocus() {
+    return this.#isPdf;
   }
 
   /**
@@ -897,10 +957,31 @@ export class SmartFormFillDocument {
       return false;
     }
 
-    return (
+    const isSupportedControl =
       HTMLTextAreaElement.isInstance(element) ||
       (HTMLInputElement.isInstance(element) &&
-        SUPPORTED_INPUT_TYPES.includes(element.type))
+        SUPPORTED_INPUT_TYPES.includes(element.type));
+
+    return (
+      isSupportedControl &&
+      (!this.#isPdf || lazy.SmartFormFillPdf.isField(element))
+    );
+  }
+
+  /**
+   * Finds the element that groups a field with the rest of its form: a page
+   * of a PDF, otherwise its form or the document.
+   *
+   * @param {SmartFormFillField} field
+   *
+   * @returns {HTMLElement}
+   *
+   * @private
+   */
+  #findRootForField(field) {
+    return (
+      (this.#isPdf && lazy.SmartFormFillPdf.getPage(field)) ||
+      lazy.FormLikeFactory.findRootForField(field)
     );
   }
 
@@ -998,8 +1079,7 @@ export class SmartFormFillDocument {
     for (const [rootElement, group] of this.#formRoots) {
       const currentFields = group.fields.filter(
         field =>
-          field.isConnected &&
-          lazy.FormLikeFactory.findRootForField(field) === rootElement
+          field.isConnected && this.#findRootForField(field) === rootElement
       );
 
       if (currentFields.length !== group.fields.length) {
@@ -1053,6 +1133,9 @@ export class SmartFormFillDocument {
    */
   #addFieldToGroup(field) {
     const formLike = lazy.FormLikeFactory.createFromField(field);
+    if (this.#isPdf) {
+      formLike.rootElement = this.#findRootForField(field);
+    }
 
     let group = this.#formRoots.get(formLike.rootElement);
 
@@ -1144,10 +1227,14 @@ export class SmartFormFillDocument {
         continue;
       }
 
-      const fieldDetailsList = lazy.FormAutofillHeuristics.getFormInfo(
-        affectedGroup.formLike,
-        false
-      );
+      // A PDF field has no label or autocomplete hint for the heuristics to
+      // read, and the model is given the page layout instead of a local guess.
+      const fieldDetailsList = this.#isPdf
+        ? []
+        : lazy.FormAutofillHeuristics.getFormInfo(
+            affectedGroup.formLike,
+            false
+          );
 
       if (!affectedGroup.formId) {
         const formId = `form_${++this.#formCounter}`;
