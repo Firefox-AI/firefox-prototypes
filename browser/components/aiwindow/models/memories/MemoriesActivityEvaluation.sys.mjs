@@ -3,9 +3,18 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
+import {
+  MODEL_FEATURES,
+  parseAndExtractJSON,
+} from "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs";
 import { MESSAGE_ROLE } from "moz-src:///browser/components/aiwindow/ui/modules/AIWindowConstants.sys.mjs";
 import { SEARCH_ENGINE_DOMAINS } from "./MemoriesConstants.sys.mjs";
-import { buildSessions, prepareUses } from "./MemoriesSessions.sys.mjs";
+import {
+  buildSessions,
+  groupUses,
+  prepareUses,
+  useKey,
+} from "./MemoriesSessions.sys.mjs";
 
 const lazy = XPCOMUtils.declareLazy({
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
@@ -15,26 +24,46 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/models/SecurityProperties.sys.mjs",
   getMarkdownLinks:
     "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs",
+  sanitizeUntrustedContent:
+    "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs",
+  JsonSchema: "resource://gre/modules/JsonSchema.sys.mjs",
+  AuthProvider:
+    "moz-src:///browser/components/aiwindow/models/AuthProvider.sys.mjs",
+  buildConversation:
+    "moz-src:///browser/components/aiwindow/models/PromptLoader.sys.mjs",
+  loadPrompt:
+    "moz-src:///browser/components/aiwindow/models/PromptLoader.sys.mjs",
+  setTimeout: "resource://gre/modules/Timer.sys.mjs",
+  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
 
 const WINDOW_MS = 4 * 60 * 60 * 1000;
 const MICROS_PER_MS = 1000;
+const SEMANTIC_INFERENCE_TIMEOUT_MS = 60_000;
+const V2_RULES = {
+  N1: { maxGapMs: 900_000 },
+  N2: { maxGapMs: 900_000 },
+  N3: { maxGapMs: 900_000 },
+  H1: { maxGapMs: 900_000 },
+  H2: { maxGapMs: null },
+  H3: { maxGapMs: 900_000 },
+};
+const C1 = { maxGapMs: null };
 const EXPERIMENT_PRESETS = new Map([
   ["V1", { gapMs: 300_000 }],
-  [
-    "V2",
-    {
-      rules: {
-        N1: { maxGapMs: 900_000 },
-        N2: { maxGapMs: 900_000 },
-        N3: { maxGapMs: 900_000 },
-        H1: { maxGapMs: 900_000 },
-        H2: { maxGapMs: null },
-        H3: { maxGapMs: 900_000 },
-      },
-    },
-  ],
+  ["V2", { rules: V2_RULES }],
+  ["V3", { rules: { C1, C3b: {} } }],
+  ["V4", { rules: { O1: {} } }],
+  ["V5", { rules: { ...V2_RULES, C1, C3b: {} } }],
+  ["V6", { rules: { C1, C3a: {} } }],
+  ["V7", { rules: { ...V2_RULES, C1, C3a: {} } }],
 ]);
+const SEMANTIC_RULES = ["C3a", "C3b", "O1"];
+const CONTENT_STOP_WORDS = new Set(
+  "a an and are as at be by can com for from how i in is it me my of on or please that the this to was what with you your".split(
+    " "
+  )
+);
 const H3_SOURCES = new Set([
   "context-mention",
   "user-link",
@@ -798,6 +827,14 @@ function buildRuleEdges(uses, chatEvidence, rules) {
     }
   }
 
+  if (rules.C1) {
+    for (const pageUses of byPage.values()) {
+      for (let i = 1; i < pageUses.length; i++) {
+        addEdge(pageUses[i - 1], pageUses[i], "url-identity");
+      }
+    }
+  }
+
   if (rules.N3) {
     // Link each use to the most recent use of the page with a strictly earlier
     // anchor. Uses that share an anchor link to the same earlier use, not to
@@ -880,13 +917,207 @@ function buildRuleEdges(uses, chatEvidence, rules) {
 }
 
 /**
+ * @param {object} use Prepared activity to present to the model.
+ * @returns {object} Content fields only.
+ */
+function semanticEvidence(use) {
+  const sanitize = lazy.sanitizeUntrustedContent;
+  if (use.source_type === "chat_message") {
+    return { text: sanitize(use.text, true) };
+  }
+  const { host, pathname } = new URL(use.pageURL);
+  return {
+    title: sanitize(use.displayTitle),
+    searchQuery: sanitize(use.searchQuery),
+    description: sanitize(use.description),
+    hostAndPath: sanitize(host + pathname),
+  };
+}
+
+/**
+ * @param {object[]} uses Prepared activity, including linking context.
+ * @param {object[][]} groups Structural groups.
+ * @param {boolean} perUse Whether each use supplies its own model input.
+ * @returns {object[]} Model input and its exact structural membership.
+ */
+function prepareSemanticGroups(uses, groups, perUse) {
+  const byKey = new Map(uses.map(use => [useKey(use), use]));
+  const entries = groups.flatMap(members => {
+    const evidence = finalizeExperimentGroup(
+      members.map(ref => byKey.get(useKey(ref)))
+    ).retained.map(({ ref }) => ref);
+    if (perUse) {
+      return evidence.map(ref => ({
+        members: [{ source_type: ref.source_type, id: ref.id }],
+        evidence: [ref],
+      }));
+    }
+    return [{ members, evidence }];
+  });
+  return entries.map((entry, index) => ({ ...entry, id: `g${index + 1}` }));
+}
+
+/**
+ * Match C3a groups by TF-IDF cosine similarity with an every-pair merge guard.
+ *
+ * @param {object[]} groups Structural groups and their retained evidence.
+ * @returns {string[][]} Accepted pairs of group IDs.
+ */
+export function matchContentGroups(groups) {
+  const documentFrequency = new Map();
+  const documents = groups.map(({ id, evidence }) => {
+    const terms = new Map();
+    for (const use of evidence) {
+      const text =
+        use.source_type === "chat_message"
+          ? use.text
+          : `${use.displayTitle} ${use.searchQuery}`;
+      const words = new Set(text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu));
+      for (const word of words) {
+        if (!CONTENT_STOP_WORDS.has(word)) {
+          terms.set(word, (terms.get(word) ?? 0) + 1);
+        }
+      }
+    }
+    for (const word of terms.keys()) {
+      documentFrequency.set(word, (documentFrequency.get(word) ?? 0) + 1);
+    }
+    return { id, terms };
+  });
+  for (const { terms } of documents) {
+    let squaredNorm = 0;
+    for (const [word, count] of terms) {
+      const weight =
+        count *
+        (1 +
+          Math.log((documents.length + 1) / (documentFrequency.get(word) + 1)));
+      terms.set(word, weight);
+      squaredNorm += weight * weight;
+    }
+    for (const [word, weight] of terms) {
+      terms.set(word, weight / Math.sqrt(squaredNorm));
+    }
+  }
+
+  const matches = documents.map(() => new Set());
+  const candidates = [];
+  for (let left = 0; left < documents.length; left++) {
+    for (let right = left + 1; right < documents.length; right++) {
+      let score = 0;
+      let shared = 0;
+      for (const [word, weight] of documents[left].terms) {
+        const other = documents[right].terms.get(word);
+        if (other !== undefined) {
+          score += weight * other;
+          shared++;
+        }
+      }
+      if (shared >= 2 && score >= 0.45) {
+        matches[left].add(right);
+        matches[right].add(left);
+        candidates.push({ left, right, score });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const constituents = documents.map((_, index) => [index]);
+  const pairs = [];
+  for (const { left, right } of candidates) {
+    const first = constituents[left];
+    const second = constituents[right];
+    if (
+      first !== second &&
+      first.every(i => second.every(j => matches[i].has(j)))
+    ) {
+      const combined = [...first, ...second];
+      for (const member of combined) {
+        constituents[member] = combined;
+      }
+      pairs.push([documents[left].id, documents[right].id]);
+    }
+  }
+  return pairs;
+}
+
+/**
+ * @param {object[]} groups Prepared structural groups with prompt evidence.
+ * @returns {Promise<object>} Model edges and inference provenance.
+ */
+async function inferSemanticEdges(groups) {
+  const feature = MODEL_FEATURES.MEMORIES_ACTIVITY_GROUPING;
+  const conversation = await lazy.buildConversation(feature);
+  const { prompt, version } = await lazy.loadPrompt(feature, {
+    module: "system-instructions",
+    model: conversation.engine.model,
+  });
+  conversation.setSystemMessage(prompt);
+  conversation.addUserMessage(
+    JSON.stringify(
+      groups.map(({ id, evidence }) => ({
+        id,
+        evidence: evidence.map(semanticEvidence),
+      }))
+    )
+  );
+  conversation.securityProperties.setPrivateData();
+  conversation.securityProperties.setUntrustedInput();
+  const token = await lazy.AuthProvider.getToken();
+  const controller = new AbortController();
+  const timeout = lazy.setTimeout(
+    () => controller.abort(),
+    SEMANTIC_INFERENCE_TIMEOUT_MS
+  );
+  try {
+    const response = await conversation.run({
+      token,
+      signal: controller.signal,
+    });
+    return {
+      edges: parseAndExtractJSON(response, null),
+      model: conversation.engine.model,
+      promptVersion: version,
+    };
+  } finally {
+    lazy.clearTimeout(timeout);
+  }
+}
+
+/**
+ * @param {object[]} groups Groups in the model input, in structural order.
+ * @param {string[][]} pairs Model output, expressed as pairs of group IDs.
+ * @returns {object[]} Validated edges between typed activity references.
+ */
+function resolveSemanticEdges(groups, pairs) {
+  const { valid } = lazy.JsonSchema.validate(pairs, {
+    type: "array",
+    items: {
+      type: "array",
+      items: { type: "string" },
+      minItems: 2,
+      maxItems: 2,
+    },
+  });
+  if (!valid) {
+    throw new TypeError("Invalid semantic edge array");
+  }
+  const byId = new Map(groups.map(group => [group.id, group.members[0]]));
+  return pairs.map(([from, to]) => {
+    if (from === to || !byId.has(from) || !byId.has(to)) {
+      throw new TypeError("Invalid semantic edge endpoint");
+    }
+    return { from: byId.get(from), to: byId.get(to) };
+  });
+}
+
+/**
  * Build experiment Actions and provide the source metadata needed for the eval join.
  *
  * @param {object} options Evaluation settings.
  * @param {string} options.variant Named grouping variant.
  * @param {number} options.cutoffMs Inclusive window start.
  * @param {number} options.endMs Exclusive window end and seed anchor.
- * @returns {Promise<object>} Settings, Actions, source records, and diagnostics.
+ * @returns {Promise<object>} Finalized Actions and evaluation evidence.
  */
 export async function evaluateActivityGrouping({ variant, cutoffMs, endMs }) {
   const preset = EXPERIMENT_PRESETS.get(variant);
@@ -894,19 +1125,36 @@ export async function evaluateActivityGrouping({ variant, cutoffMs, endMs }) {
     throw new TypeError(`Unknown activity grouping variant: ${variant}`);
   }
   const records = await readActivityEvaluationRecords(cutoffMs, endMs);
+  const settings = { variant, cutoffMs, endMs, ...preset };
+  const uses = prepareUses(records);
+  const edges = buildExperimentEdges(uses, records.chatEvidence, preset);
+  let semanticEdges = [];
+  let semanticResult;
+  const semanticRule = SEMANTIC_RULES.find(rule => preset.rules?.[rule]);
+  if (semanticRule) {
+    const groups = prepareSemanticGroups(
+      uses,
+      groupUses(uses, edges),
+      semanticRule === "O1"
+    );
+    const inference =
+      semanticRule === "C3a"
+        ? { edges: matchContentGroups(groups) }
+        : await inferSemanticEdges(groups);
+    semanticEdges = resolveSemanticEdges(groups, inference.edges);
+    semanticResult = {
+      ...inference,
+      groups: groups.map(({ id, members }) => ({ id, members })),
+    };
+  }
   const sourceRecords = {
     places_visit: [],
     places_interaction: [],
     chat_message: [],
   };
   const exclusions = [];
-  const edges = buildExperimentEdges(
-    prepareUses(records),
-    records.chatEvidence,
-    preset
-  );
   const actions = buildSessions(records, {
-    buildEdges: () => edges,
+    buildEdges: () => [...edges, ...semanticEdges],
     finalizePolicy(members) {
       const { retained, removed } = finalizeExperimentGroup(members);
       for (const { ref } of retained) {
@@ -933,10 +1181,9 @@ export async function evaluateActivityGrouping({ variant, cutoffMs, endMs }) {
         (diagnostics.edgesByReason[reason] ?? 0) + 1;
     }
   }
-  return {
-    settings: { variant, cutoffMs, endMs, ...preset },
-    actions,
-    sourceRecords,
-    diagnostics,
-  };
+  const result = { settings, actions, sourceRecords, diagnostics };
+  if (semanticRule) {
+    result[semanticRule] = semanticResult;
+  }
+  return result;
 }

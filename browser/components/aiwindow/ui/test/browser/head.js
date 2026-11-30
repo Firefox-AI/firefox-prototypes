@@ -123,6 +123,7 @@ const MOCK_RS_RECORDS = [
   ["conversation-suggestions-assistant-limitations", 1],
   ["conversation-suggestions-memories", 1],
   ["memories-initial-generation-system", 2],
+  ["memories-activity-grouping", 1],
   ["memories-initial-generation-user", 2],
   ["memories-sensitivity-filter-system", 1],
   ["memories-sensitivity-filter-user", 1],

@@ -186,6 +186,7 @@ export const MODEL_FEATURES = Object.freeze({
   RESUME_ACTIVITY_CONVERSATION: "resume-activity-conversation",
   // memories generation features
   MEMORIES_INITIAL_GENERATION_SYSTEM: "memories-initial-generation-system",
+  MEMORIES_ACTIVITY_GROUPING: "memories-activity-grouping",
   MEMORIES_INITIAL_GENERATION_USER: "memories-initial-generation-user",
   MEMORIES_QUALITY_AND_SENSITIVITY_FILTER_SYSTEM:
     "memories-quality-and-sensitivity-filter-system",
@@ -273,6 +274,7 @@ export const FEATURE_MAJOR_VERSIONS = Object.freeze({
   [MODEL_FEATURES.RESUME_ACTIVITY_CONVERSATION]: 1,
   // memories generation feature versions
   [MODEL_FEATURES.MEMORIES_INITIAL_GENERATION_SYSTEM]: 3,
+  [MODEL_FEATURES.MEMORIES_ACTIVITY_GROUPING]: 1,
   [MODEL_FEATURES.MEMORIES_INITIAL_GENERATION_USER]: 4,
   [MODEL_FEATURES.MEMORIES_MERGE]: 1,
   [MODEL_FEATURES.MEMORIES_QUALITY_AND_SENSITIVITY_FILTER_SYSTEM]: 1,

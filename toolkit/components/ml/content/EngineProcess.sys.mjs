@@ -240,6 +240,9 @@ export const FEATURES = {
   "memories-initial-generation-system": {
     engineId: "smart-openai-memories-generation",
   },
+  "memories-activity-grouping": {
+    engineId: "smart-openai-memories-activity-grouping",
+  },
   "memories-message-classification-system": {
     engineId: "smart-openai-memories-usage",
   },

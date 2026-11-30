@@ -6,12 +6,27 @@ const {
   buildExperimentEdges,
   evaluateActivityGrouping,
   finalizeExperimentGroup,
+  matchContentGroups,
   readActivityEvaluationRecords,
 } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/models/memories/MemoriesActivityEvaluation.sys.mjs"
 );
 const { buildSessions } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/models/memories/MemoriesSessions.sys.mjs"
+);
+const {
+  MODEL_FEATURES,
+  openAIEngine,
+  _setRemoteClientForTesting,
+  _clearRemoteClientForTesting,
+} = ChromeUtils.importESModule(
+  "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs"
+);
+const { AuthProvider } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/aiwindow/models/AuthProvider.sys.mjs"
+);
+const { sinon } = ChromeUtils.importESModule(
+  "resource://testing-common/Sinon.sys.mjs"
 );
 const {
   ChatConversation,
@@ -857,6 +872,246 @@ add_task(async function test_v2_redirect_navigation_and_join() {
     [cutoff, cutoff + 600_000, 40]
   );
   await PlacesUtils.history.clear();
+});
+
+/**
+ * Seed the redirect fixture with "source" linked to "left", plus three
+ * unlinked pages whose URLs carry a private query.
+ */
+async function seedSemanticFixture() {
+  const byPage = await seedRedirectFixture();
+  await PlacesUtils.withConnectionWrapper("semantic-redirect-parent", db =>
+    db.execute(
+      "UPDATE moz_historyvisits SET from_visit = :parent WHERE id = :child",
+      { parent: byPage.get("left"), child: byPage.get("source") }
+    )
+  );
+  await PlacesTestUtils.addVisits(
+    ["first", "second", "unlinked"].map((page, index) => ({
+      url: redirectBase + page + "?private=value",
+      title: page,
+      visitDate: new Date(cutoff + 1_000_000 + index),
+    }))
+  );
+}
+
+const semanticModel = "test-model";
+const semanticSystemPrompt = "Connect groups by common outcome.";
+
+/**
+ * Run a test with a stubbed grouping prompt, engine, and token. The stubs and
+ * Places history are cleared afterwards, even if the test fails.
+ *
+ * @param {function(sinon.SinonStub): Promise} test Receives the engine's
+ *   `run` stub, which returns no edges by default.
+ */
+async function withGroupingModel(test) {
+  const record = {
+    feature: MODEL_FEATURES.MEMORIES_ACTIVITY_GROUPING,
+    model: semanticModel,
+    version: "1.0",
+  };
+  _setRemoteClientForTesting({
+    get: async () => [
+      {
+        ...record,
+        kind: "params",
+        is_default: true,
+        modules: [{ name: "system-instructions", version: "1.0" }],
+      },
+      {
+        ...record,
+        kind: "module",
+        module: "system-instructions",
+        prompts: semanticSystemPrompt,
+      },
+    ],
+  });
+  const sandbox = sinon.createSandbox();
+  const run = sandbox.stub().resolves({ finalOutput: "[]" });
+  sandbox.stub(openAIEngine, "build").resolves({ model: semanticModel, run });
+  sandbox.stub(AuthProvider, "getToken").resolves("test-token");
+  try {
+    await test(run);
+  } finally {
+    sandbox.restore();
+    _clearRemoteClientForTesting();
+    await PlacesUtils.history.clear();
+  }
+}
+
+/**
+ * @param {sinon.SinonStub} run The engine's `run` stub.
+ * @returns {object[]} The groups sent in the latest user message.
+ */
+function lastModelInput(run) {
+  return JSON.parse(run.lastCall.args[0].args[1].content);
+}
+
+const v5Options = { variant: "V5", cutoffMs: cutoff, endMs: end };
+
+add_task(async function test_c3b_sends_only_content_to_the_model() {
+  await seedSemanticFixture();
+  await withGroupingModel(async run => {
+    const v2 = await evaluateActivityGrouping({ ...v5Options, variant: "V2" });
+    const result = await evaluateActivityGrouping(v5Options);
+
+    Assert.deepEqual(result.actions, v2.actions, "No edges means no merge");
+    Assert.deepEqual(result.settings.rules, {
+      ...v2.settings.rules,
+      C1: { maxGapMs: null },
+      C3b: {},
+    });
+    Assert.equal(result.C3b.model, semanticModel);
+    Assert.equal(result.C3b.promptVersion, "1.0");
+    const [system] = run.lastCall.args[0].args;
+    Assert.equal(run.lastCall.args[0].token, "test-token");
+    Assert.equal(system.content, semanticSystemPrompt);
+
+    const groups = lastModelInput(run);
+    Assert.equal(groups.length, 4);
+    Assert.deepEqual(Object.keys(groups[1]), ["id", "evidence"]);
+    Assert.deepEqual(Object.keys(groups[1].evidence[0]), [
+      "title",
+      "searchQuery",
+      "description",
+      "hostAndPath",
+    ]);
+    Assert.ok(groups[1].evidence[0].hostAndPath.includes("/first"));
+    Assert.ok(!JSON.stringify(groups).includes("private=value"));
+  });
+});
+
+add_task(async function test_c3b_merges_groups_read_before_inference() {
+  await seedSemanticFixture();
+  await withGroupingModel(async run => {
+    const v2 = await evaluateActivityGrouping({ ...v5Options, variant: "V2" });
+    const noMerge = await evaluateActivityGrouping(v5Options);
+    const [main, first, second] = lastModelInput(run).map(({ id }) => id);
+    const edges = [
+      [main, first],
+      [first, second],
+    ];
+    run.callsFake(async () => {
+      // A visit recorded during inference must not change the result.
+      await PlacesTestUtils.addVisits({
+        url: redirectBase + "changed",
+        visitDate: new Date(cutoff + 1_100_000),
+      });
+      return { finalOutput: JSON.stringify(edges) };
+    });
+
+    const merged = await evaluateActivityGrouping(v5Options);
+    Assert.deepEqual(merged.C3b.edges, edges);
+    Assert.deepEqual(merged.C3b.groups, noMerge.C3b.groups);
+    Assert.deepEqual(
+      merged.actions.map(({ sources }) => sources),
+      [
+        v2.actions.slice(0, 3).flatMap(({ sources }) => sources),
+        v2.actions[3].sources,
+      ]
+    );
+  });
+});
+
+add_task(async function test_c3b_rejects_invalid_model_output() {
+  await seedSemanticFixture();
+  await withGroupingModel(async run => {
+    await evaluateActivityGrouping(v5Options);
+    const [main, , , unlinked] = lastModelInput(run).map(({ id }) => id);
+    for (const badEdges of [
+      [[main]],
+      [[main, "unknown"]],
+      [[unlinked, unlinked]],
+    ]) {
+      run.resolves({ finalOutput: JSON.stringify(badEdges) });
+      await Assert.rejects(
+        evaluateActivityGrouping(v5Options),
+        /Invalid semantic edge/
+      );
+    }
+    run.rejects(new Error("model unavailable"));
+    await Assert.rejects(
+      evaluateActivityGrouping(v5Options),
+      /model unavailable/
+    );
+  });
+});
+
+add_task(async function test_c1_merges_urls_before_semantic_grouping() {
+  await seedSemanticFixture();
+  await PlacesTestUtils.addVisits({
+    url: redirectBase + "first?private=value#fragment",
+    visitDate: new Date(cutoff + 2_000_000),
+  });
+  await withGroupingModel(async run => {
+    const v2 = await evaluateActivityGrouping({ ...v5Options, variant: "V2" });
+    Assert.ok(!("same-resource" in v2.diagnostics.edgesByReason));
+    const v3 = await evaluateActivityGrouping({ ...v5Options, variant: "V3" });
+    Assert.deepEqual(v3.settings.rules, { C1: { maxGapMs: null }, C3b: {} });
+    Assert.deepEqual(v3.diagnostics.edgesByReason, {
+      "interaction-attachment": 1,
+      "url-identity": 1,
+    });
+    const groupsWithFirst = lastModelInput(run).filter(({ evidence }) =>
+      evidence.some(({ hostAndPath }) => hostAndPath?.includes("/first"))
+    );
+    Assert.equal(groupsWithFirst.length, 1, "V3 sends repeat visits together");
+    Assert.equal(groupsWithFirst[0].evidence.length, 2);
+
+    for (const variant of ["V5", "V6", "V7"]) {
+      const result = await evaluateActivityGrouping({ ...v5Options, variant });
+      Assert.deepEqual(result.settings.rules.C1, { maxGapMs: null });
+      Assert.equal(result.diagnostics.edgesByReason["url-identity"], 1);
+    }
+  });
+});
+
+add_task(async function test_o1_sends_one_use_per_group() {
+  await seedSemanticFixture();
+  await withGroupingModel(async run => {
+    const v4Options = { ...v5Options, variant: "V4" };
+    const v4 = await evaluateActivityGrouping(v4Options);
+    Assert.deepEqual(v4.settings.rules, { O1: {} });
+    Assert.deepEqual(v4.diagnostics.edgesByReason, {
+      "interaction-attachment": 1,
+    });
+    const uses = lastModelInput(run);
+    Assert.ok(uses.every(({ evidence }) => evidence.length === 1));
+    Assert.ok(v4.O1.groups.every(({ members }) => members.length === 1));
+
+    const usePair = [uses[0].id, uses[1].id];
+    run.resolves({ finalOutput: JSON.stringify([usePair]) });
+    const merged = await evaluateActivityGrouping(v4Options);
+    Assert.deepEqual(merged.O1.edges, [usePair]);
+    Assert.equal(merged.actions.length, v4.actions.length - 1);
+  });
+});
+
+add_task(async function test_c3a_matches_groups_without_the_model() {
+  await seedSemanticFixture();
+  await withGroupingModel(async run => {
+    for (const variant of ["V6", "V7"]) {
+      const result = await evaluateActivityGrouping({ ...v5Options, variant });
+      Assert.ok(result.settings.rules.C3a, `${variant} enables C3a`);
+      Assert.ok(Array.isArray(result.C3a.edges));
+      Assert.ok(result.C3a.groups.length);
+      Assert.ok(!("model" in result.C3a));
+    }
+    Assert.ok(run.notCalled, "C3a does not call the model");
+  });
+});
+
+add_task(function test_c3a_does_not_chain_unrelated_groups() {
+  const groups = [
+    "hotel tokyo",
+    "hotel tokyo museums tickets",
+    "museums tickets",
+  ].map((text, index) => ({
+    id: `g${index + 1}`,
+    evidence: [{ source_type: "chat_message", text }],
+  }));
+  Assert.deepEqual(matchContentGroups(groups), [["g1", "g2"]]);
 });
 
 /**

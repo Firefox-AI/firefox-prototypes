@@ -275,7 +275,7 @@ export function prepareUses({ visits, interactions, userMessages }) {
  * @param {UseRef} ref The referenced use.
  * @returns {string} An index key for the typed reference.
  */
-function useKey({ source_type, id }) {
+export function useKey({ source_type, id }) {
   return JSON.stringify([source_type, id]);
 }
 
