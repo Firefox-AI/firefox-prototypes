@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 const {
+  buildExperimentEdges,
   evaluateActivityGrouping,
   finalizeExperimentGroup,
   readActivityEvaluationRecords,
@@ -640,8 +641,16 @@ add_task(async function test_v1_temporal_edges() {
   await PlacesUtils.history.clear();
 });
 
-add_task(async function test_v1_redirect_exclusion_and_join() {
-  const base = "https://redirect.example/";
+const redirectBase = "https://redirect.example/";
+
+/**
+ * Seed a context ancestor of "left" and a "source" visit with an interaction
+ * that redirects to "target".
+ *
+ * @returns {Promise<Map<string, string>>} Visit IDs by page name.
+ */
+async function seedRedirectFixture() {
+  const base = redirectBase;
   const rows = [
     ["ancestor", -10],
     ["left", 0],
@@ -683,6 +692,12 @@ add_task(async function test_v1_redirect_exclusion_and_join() {
       }
     }
   );
+  return byPage;
+}
+
+add_task(async function test_v1_redirect_exclusion_and_join() {
+  const base = redirectBase;
+  const byPage = await seedRedirectFixture();
   const { interactions } = await readActivityEvaluationRecords(cutoff, end);
   Assert.equal(interactions[0].anchorMs, cutoff + 300_000);
   const { actions, sourceRecords, diagnostics } =
@@ -736,4 +751,312 @@ add_task(async function test_v1_redirect_exclusion_and_join() {
     },
   ]);
   await PlacesUtils.history.clear();
+});
+
+add_task(async function test_v2_redirect_navigation_and_join() {
+  const base = redirectBase;
+  const byPage = await seedRedirectFixture();
+  await PlacesUtils.withConnectionWrapper("v2-redirect-parent", db =>
+    db.execute(
+      "UPDATE moz_historyvisits SET from_visit = :parent WHERE id = :child",
+      { parent: byPage.get("left"), child: byPage.get("source") }
+    )
+  );
+  await PlacesTestUtils.addVisits({
+    url: base + "isolated",
+    visitDate: new Date(cutoff + 1_200_000),
+  });
+  await insertPlacesMetadata(base + "target", cutoff + 600_005, 40);
+  const { interactions } = await readActivityEvaluationRecords(cutoff, end);
+  const interactionIdByPage = new Map(
+    interactions.map(({ id, url }) => [url.slice(base.length), id])
+  );
+  const v2 = await evaluateActivityGrouping({
+    variant: "V2",
+    cutoffMs: cutoff,
+    endMs: end,
+  });
+  Assert.deepEqual(v2.settings.rules, {
+    N1: { maxGapMs: 900_000 },
+    N2: { maxGapMs: 900_000 },
+    N3: { maxGapMs: 900_000 },
+    H1: { maxGapMs: 900_000 },
+    H2: { maxGapMs: null },
+    H3: { maxGapMs: 900_000 },
+  });
+  Assert.deepEqual(v2.diagnostics.edgesByReason, {
+    navigation: 3,
+    "interaction-attachment": 2,
+  });
+  Assert.deepEqual(
+    v2.diagnostics.edges
+      .filter(edge => edge.reason === "navigation")
+      .map(({ from, to }) => [from, to].map(ref => [ref.source_type, ref.id])),
+    [
+      ["ancestor", "left"],
+      ["left", "source"],
+      ["source", "target"],
+    ].map(pair => pair.map(page => ["places_visit", byPage.get(page)]))
+  );
+  Assert.deepEqual(
+    v2.diagnostics.exclusions.toSorted((a, b) =>
+      a.reason < b.reason ? -1 : 1
+    ),
+    [
+      {
+        source_type: "places_visit",
+        source_id: byPage.get("ancestor"),
+        reason: "context",
+      },
+      {
+        source_type: "places_interaction",
+        source_id: interactionIdByPage.get("source"),
+        reason: "redirect-interaction",
+        timestampMs: cutoff + 300_005,
+        url: base + "source",
+      },
+      {
+        source_type: "places_visit",
+        source_id: byPage.get("source"),
+        reason: "redirect-source",
+        timestampMs: cutoff + 300_000,
+        url: base + "source",
+      },
+    ]
+  );
+  Assert.deepEqual(v2.sourceRecords.places_interaction, [
+    {
+      id: interactionIdByPage.get("target"),
+      timestampMs: cutoff + 600_005,
+      url: base + "target",
+    },
+  ]);
+  const isolatedId = v2.sourceRecords.places_visit.find(
+    ({ url }) => url === base + "isolated"
+  ).id;
+  Assert.deepEqual(
+    v2.actions.map(({ sources }) => sources),
+    [
+      [
+        { source_type: "places_visit", source_id: byPage.get("left") },
+        { source_type: "places_visit", source_id: byPage.get("target") },
+        {
+          source_type: "places_interaction",
+          source_id: interactionIdByPage.get("target"),
+        },
+      ],
+      [{ source_type: "places_visit", source_id: isolatedId }],
+    ]
+  );
+  Assert.deepEqual(
+    [
+      v2.actions[0].started_at,
+      v2.actions[0].ended_at,
+      v2.actions[0].time_spent,
+    ],
+    [cutoff, cutoff + 600_000, 40]
+  );
+  await PlacesUtils.history.clear();
+});
+
+/**
+ * @param {string} id Typed record identifier.
+ * @param {number} anchorMs Fixture anchor.
+ * @param {object} fields Optional prepared evidence.
+ * @returns {object} Prepared visit.
+ */
+function edgeVisit(id, anchorMs, fields = {}) {
+  return {
+    id,
+    anchorMs,
+    source_type: "places_visit",
+    placeId: id,
+    pageURL: id,
+    ...fields,
+  };
+}
+
+/**
+ * @param {string} id Typed record identifier.
+ * @param {number} anchorMs Fixture anchor.
+ * @param {object} fields Optional prepared evidence.
+ * @returns {object} Prepared interaction.
+ */
+function edgeInteraction(id, anchorMs, fields = {}) {
+  return { id, anchorMs, source_type: "places_interaction", ...fields };
+}
+
+/**
+ * @param {object[]} edges Edges from buildExperimentEdges.
+ * @returns {string[][]} Endpoint IDs and reason for each edge.
+ */
+function edgeTuples(edges) {
+  return edges.map(({ from, to, reason }) => [from.id, to.id, reason]);
+}
+
+add_task(function test_v2_navigation_edges() {
+  const uses = [
+    edgeVisit("v-context-parent", -900_000, { contextOnly: true }),
+    edgeVisit("v-child-at-gap", 0, { parentVisitId: "v-context-parent" }),
+    edgeVisit("v-child-past-gap", 1, { parentVisitId: "v-context-parent" }),
+    edgeVisit("v-unknown-parent", 10, { parentVisitId: "v-missing" }),
+    edgeVisit("v-child-before-parent", 12, {
+      parentVisitId: "v-later-parent",
+    }),
+    edgeVisit("v-later-parent", 100),
+  ];
+  const edges = buildExperimentEdges(uses, [], {
+    rules: { N1: { maxGapMs: 900_000 } },
+  });
+  Assert.deepEqual(edgeTuples(edges), [
+    ["v-context-parent", "v-child-at-gap", "navigation"],
+  ]);
+});
+
+add_task(function test_v2_referrer_edges() {
+  const uses = [
+    edgeVisit("v-referrer", 0, { placeId: "p-referrer" }),
+    edgeVisit("v-unique", 900_000),
+    edgeInteraction("i-later-referrer", 900_001, { placeId: "p-referrer" }),
+    edgeVisit("v-shared-a", 1_000_000, { placeId: "p-shared" }),
+    edgeInteraction("i-shared-b", 1_000_001, { placeId: "p-shared" }),
+    edgeVisit("v-ambiguous", 1_000_002),
+    edgeVisit("v-stale-referrer", 2_000_000, { placeId: "p-stale" }),
+    edgeVisit("v-past-gap", 2_900_001),
+    edgeVisit("v-near-referrer", 2_999_999, { placeId: "p-near" }),
+    edgeVisit("v-has-parent", 3_000_000, { parentVisitId: "v-missing" }),
+    edgeInteraction("i-unique", 900_000, {
+      attachedVisitId: "v-unique",
+      referrerPlaceId: "p-referrer",
+    }),
+    edgeInteraction("i-ambiguous", 1_000_002, {
+      attachedVisitId: "v-ambiguous",
+      referrerPlaceId: "p-shared",
+    }),
+    edgeInteraction("i-past-gap", 2_900_001, {
+      attachedVisitId: "v-past-gap",
+      referrerPlaceId: "p-stale",
+    }),
+    edgeInteraction("i-has-parent", 3_000_000, {
+      attachedVisitId: "v-has-parent",
+      referrerPlaceId: "p-near",
+    }),
+  ];
+  const edges = buildExperimentEdges(uses, [], {
+    rules: { N2: { maxGapMs: 900_000 } },
+  });
+  Assert.deepEqual(edgeTuples(edges), [
+    ["v-unique", "i-unique", "interaction-attachment"],
+    ["v-referrer", "v-unique", "interaction-referrer"],
+    ["v-ambiguous", "i-ambiguous", "interaction-attachment"],
+    ["v-past-gap", "i-past-gap", "interaction-attachment"],
+    ["v-has-parent", "i-has-parent", "interaction-attachment"],
+  ]);
+});
+
+add_task(function test_v2_same_resource_edges() {
+  const page = "https://example.com/page";
+  const uses = [
+    edgeVisit("v-first", 100, { pageURL: page, url: page + "#one" }),
+    edgeVisit("v-at-gap", 900_100, { pageURL: page, url: page + "#two" }),
+    edgeInteraction("i-at-gap", 1_800_100, {
+      placeId: "p-other",
+      pageURL: page,
+    }),
+    edgeVisit("v-past-gap", 2_700_101, { pageURL: page }),
+  ];
+  const edges = buildExperimentEdges(uses, [], {
+    rules: { N3: { maxGapMs: 900_000 } },
+  });
+  Assert.deepEqual(edgeTuples(edges), [
+    ["v-first", "v-at-gap", "same-resource"],
+    ["v-at-gap", "i-at-gap", "same-resource"],
+  ]);
+});
+
+add_task(function test_v2_chat_edge_rules() {
+  const uses = [
+    ...[
+      ["v-page-earlier", 0, "page"],
+      ["v-page-latest", 5, "page"],
+      ["v-page-same-time", 1_000_000, "page"],
+      ["v-tie", 10, "tie"],
+      ["v-two-convs", 11, "two-convs"],
+      ["v-excluded", 12, "excluded"],
+      ["v-at-gap", 900_012, "boundary"],
+      ["v-past-gap", 900_013, "boundary"],
+      ["v-forward", 14, "forward"],
+    ].map(([id, time, pageURL]) => edgeVisit(id, time, { pageURL })),
+    ...[
+      ["m-from-page", 1_000_000, "chat", "page"],
+      ["m-first", 100_000, "chat"],
+      ["m-past-gap", 1_900_001, "chat"],
+      ["m-other-conv", 0, "other"],
+    ].map(([id, anchorMs, convId, pageURL]) => ({
+      id,
+      anchorMs,
+      convId,
+      pageURL,
+      source_type: "chat_message",
+    })),
+  ];
+  const evidence = [
+    ["tie", 11, "m-from-page"],
+    ["tie", 9, "m-first", { source: "user-link" }],
+    ["tie", 25, "m-from-page"],
+    ["two-convs", 10, "m-from-page"],
+    ["two-convs", 11, "m-other-conv", { convId: "other" }],
+    [
+      "excluded",
+      13,
+      "m-from-page",
+      { source: "citation", direction: "forward" },
+    ],
+    ["excluded", 12, "m-from-page", { source: "history-result" }],
+    ["excluded", 12, "m-from-page", { source: "chat-page" }],
+    [
+      "excluded",
+      12,
+      "m-from-page",
+      { scope: "conversation", evidenceClass: "ledger_only" },
+    ],
+    ["excluded", 12, "m-unresolved"],
+    [
+      "boundary",
+      12,
+      "m-from-page",
+      { source: "response-link", direction: "forward" },
+    ],
+    [
+      "forward",
+      14,
+      "m-from-page",
+      { source: "citation", direction: "forward" },
+    ],
+  ].map(([url, timestampMs, ownerMessageId, overrides]) => ({
+    url,
+    timestampMs,
+    ownerMessageId,
+    sourceMessageId: `source-${ownerMessageId}`,
+    convId: "chat",
+    source: "context-mention",
+    scope: "message",
+    evidenceClass: "strong",
+    direction: "either",
+    ...overrides,
+  }));
+  const edges = buildExperimentEdges(uses, evidence, {
+    rules: {
+      H1: { maxGapMs: 900_000 },
+      H2: { maxGapMs: null },
+      H3: { maxGapMs: 900_000 },
+    },
+  });
+  Assert.deepEqual(edgeTuples(edges), [
+    ["m-first", "m-from-page", "conversation"],
+    ["v-page-latest", "m-from-page", "chat-page"],
+    ["v-tie", "m-first", "chat-user-link"],
+    ["v-forward", "m-from-page", "chat-citation"],
+    ["v-at-gap", "m-from-page", "chat-response-link"],
+  ]);
 });

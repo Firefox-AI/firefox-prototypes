@@ -5,7 +5,7 @@
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 import { MESSAGE_ROLE } from "moz-src:///browser/components/aiwindow/ui/modules/AIWindowConstants.sys.mjs";
 import { SEARCH_ENGINE_DOMAINS } from "./MemoriesConstants.sys.mjs";
-import { buildSessions } from "./MemoriesSessions.sys.mjs";
+import { buildSessions, prepareUses } from "./MemoriesSessions.sys.mjs";
 
 const lazy = XPCOMUtils.declareLazy({
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
@@ -19,7 +19,28 @@ const lazy = XPCOMUtils.declareLazy({
 
 const WINDOW_MS = 4 * 60 * 60 * 1000;
 const MICROS_PER_MS = 1000;
-const V1_GAP_MS = 300_000;
+const EXPERIMENT_PRESETS = new Map([
+  ["V1", { gapMs: 300_000 }],
+  [
+    "V2",
+    {
+      rules: {
+        N1: { maxGapMs: 900_000 },
+        N2: { maxGapMs: 900_000 },
+        N3: { maxGapMs: 900_000 },
+        H1: { maxGapMs: 900_000 },
+        H2: { maxGapMs: null },
+        H3: { maxGapMs: 900_000 },
+      },
+    },
+  ],
+]);
+const H3_SOURCES = new Set([
+  "context-mention",
+  "user-link",
+  "citation",
+  "response-link",
+]);
 const NAVIGATION_LOOKBACK_US = 15 * 60 * 1000 * MICROS_PER_MS;
 const SEARCH_QUERY_PARAMETERS = new Map([
   ["search.yahoo.com", "p"],
@@ -614,7 +635,252 @@ function joinRecord(ref) {
 }
 
 /**
- * Build V1 Actions and provide the source metadata needed for the eval join.
+ * @param {string} a First string.
+ * @param {string} b Second string.
+ * @returns {number} Locale-independent UTF-16 code unit order.
+ */
+function compareCodeUnits(a, b) {
+  if (a < b) {
+    return -1;
+  }
+  return a > b ? 1 : 0;
+}
+
+/**
+ * @param {object} a Prepared use.
+ * @param {object} b Prepared use.
+ * @returns {number} Chronological order with a stable typed-key tie break.
+ */
+function compareUses(a, b) {
+  return (
+    a.anchorMs - b.anchorMs ||
+    compareCodeUnits(a.source_type, b.source_type) ||
+    compareCodeUnits(a.id, b.id)
+  );
+}
+
+/**
+ * Pick the chat message evidence that links a browsing use to a conversation.
+ * Evidence qualifies when it is within the gap and its direction allows the
+ * offset. A link is made only when all qualifying evidence comes from one
+ * conversation; then the nearest evidence wins, with ties broken by earlier
+ * timestamp, source, source message, and owner message.
+ *
+ * @param {object} use Prepared browsing use.
+ * @param {object[]} pageEvidence Eligible evidence for the use's page.
+ * @param {number} gapMs Maximum distance between the use and the evidence.
+ * @returns {?object} The chosen evidence, or null if there is no unique link.
+ */
+function nearestEvidence(use, pageEvidence, gapMs) {
+  const candidates = pageEvidence.filter(evidence => {
+    const offset = use.anchorMs - evidence.timestampMs;
+    return (
+      Math.abs(offset) <= gapMs &&
+      (evidence.direction === "either" ||
+        (evidence.direction === "forward" && offset >= 0))
+    );
+  });
+  if (new Set(candidates.map(evidence => evidence.convId)).size !== 1) {
+    return null;
+  }
+  const distance = evidence => Math.abs(use.anchorMs - evidence.timestampMs);
+  return candidates.reduce((best, evidence) =>
+    (distance(evidence) - distance(best) ||
+      evidence.timestampMs - best.timestampMs ||
+      compareCodeUnits(evidence.source, best.source) ||
+      compareCodeUnits(evidence.sourceMessageId, best.sourceMessageId) ||
+      compareCodeUnits(evidence.ownerMessageId, best.ownerMessageId)) < 0
+      ? evidence
+      : best
+  );
+}
+
+/**
+ * @param {object[]} uses Prepared activity.
+ * @param {object[]} chatEvidence Prepared message and ledger evidence.
+ * @param {object} preset Effective structural settings.
+ * @returns {object[]} Undirected edges with typed endpoints and reasons.
+ */
+export function buildExperimentEdges(uses, chatEvidence, preset) {
+  return preset.rules
+    ? buildRuleEdges(uses, chatEvidence, preset.rules)
+    : buildTemporalEdges(uses, preset.gapMs);
+}
+
+/**
+ * Link chronologically adjacent in-window uses that are within the gap.
+ *
+ * @param {object[]} uses Prepared activity.
+ * @param {number} gapMs Maximum gap between adjacent uses.
+ * @returns {object[]} Undirected edges with typed endpoints and reasons.
+ */
+function buildTemporalEdges(uses, gapMs) {
+  const ordered = uses
+    .filter(use => !use.contextOnly)
+    .sort((a, b) => a.anchorMs - b.anchorMs);
+  const edges = [];
+  for (let i = 1; i < ordered.length; i++) {
+    const from = ordered[i - 1];
+    const to = ordered[i];
+    if (to.anchorMs - from.anchorMs <= gapMs) {
+      edges.push({
+        from: { source_type: from.source_type, id: from.id },
+        to: { source_type: to.source_type, id: to.id },
+        reason: "temporal-adjacency",
+      });
+    }
+  }
+  return edges;
+}
+
+/**
+ * @param {object[]} uses Prepared activity.
+ * @param {object[]} chatEvidence Prepared message and ledger evidence.
+ * @param {object} rules Enabled rules by ID. Each rule has `maxGapMs`, the
+ *   maximum time between linked uses, or null for no limit.
+ * @returns {object[]} Undirected edges with typed endpoints and reasons.
+ */
+function buildRuleEdges(uses, chatEvidence, rules) {
+  const edges = [];
+  const seen = new Set();
+  function addEdge(from, to, reason) {
+    const endpoints = [from, to].map(({ source_type, id }) => ({
+      source_type,
+      id,
+    }));
+    const [fromKey, toKey] = endpoints.map(ref => JSON.stringify(ref));
+    const key = JSON.stringify([reason, ...[fromKey, toKey].sort()]);
+    if (fromKey !== toKey && !seen.has(key)) {
+      seen.add(key);
+      edges.push({ from: endpoints[0], to: endpoints[1], reason });
+    }
+  }
+
+  const inWindow = uses.filter(use => !use.contextOnly);
+  const visits = uses.filter(use => use.source_type === "places_visit");
+  const visitsById = new Map(visits.map(visit => [visit.id, visit]));
+  const browse = inWindow
+    .filter(use => use.source_type !== "chat_message" && !use.attachedVisitId)
+    .sort(compareUses);
+  const byPlace = Map.groupBy(browse, use => use.placeId);
+  const byPage = Map.groupBy(browse, use => use.pageURL);
+
+  if (rules.N1) {
+    for (const visit of visits) {
+      const parent = visitsById.get(visit.parentVisitId);
+      if (
+        parent &&
+        parent.anchorMs <= visit.anchorMs &&
+        visit.anchorMs - parent.anchorMs <= rules.N1.maxGapMs
+      ) {
+        addEdge(parent, visit, "navigation");
+      }
+    }
+  }
+
+  for (const interaction of inWindow) {
+    if (!interaction.attachedVisitId) {
+      continue;
+    }
+    const visit = visitsById.get(interaction.attachedVisitId);
+    addEdge(visit, interaction, "interaction-attachment");
+    if (rules.N2 && !visit.parentVisitId && interaction.referrerPlaceId) {
+      const candidates = (
+        byPlace.get(interaction.referrerPlaceId) ?? []
+      ).filter(
+        use =>
+          use.anchorMs < visit.anchorMs &&
+          visit.anchorMs - use.anchorMs <= rules.N2.maxGapMs
+      );
+      if (candidates.length === 1) {
+        addEdge(candidates[0], visit, "interaction-referrer");
+      }
+    }
+  }
+
+  if (rules.N3) {
+    // Link each use to the most recent use of the page with a strictly earlier
+    // anchor. Uses that share an anchor link to the same earlier use, not to
+    // each other.
+    for (const pageUses of byPage.values()) {
+      let mostRecentUse;
+      let previousUse;
+      for (const currentUse of pageUses) {
+        if (previousUse && previousUse.anchorMs < currentUse.anchorMs) {
+          mostRecentUse = previousUse;
+        }
+        if (
+          mostRecentUse &&
+          currentUse.anchorMs - mostRecentUse.anchorMs <= rules.N3.maxGapMs
+        ) {
+          addEdge(mostRecentUse, currentUse, "same-resource");
+        }
+        previousUse = currentUse;
+      }
+    }
+  }
+
+  const chats = inWindow
+    .filter(use => use.source_type === "chat_message")
+    .sort(compareUses);
+  if (rules.H1) {
+    for (const messages of Map.groupBy(chats, use => use.convId).values()) {
+      for (let i = 1; i < messages.length; i++) {
+        if (
+          messages[i].anchorMs - messages[i - 1].anchorMs <=
+          rules.H1.maxGapMs
+        ) {
+          addEdge(messages[i - 1], messages[i], "conversation");
+        }
+      }
+    }
+  }
+  if (rules.H2) {
+    for (const chat of chats) {
+      const previous = byPage
+        .get(chat.pageURL)
+        ?.findLast(use => use.anchorMs < chat.anchorMs);
+      if (
+        previous &&
+        (rules.H2.maxGapMs === null ||
+          chat.anchorMs - previous.anchorMs <= rules.H2.maxGapMs)
+      ) {
+        addEdge(previous, chat, "chat-page");
+      }
+    }
+  }
+  if (rules.H3 && chats.length) {
+    const chatById = new Map(chats.map(chat => [chat.id, chat]));
+    const evidenceByPage = Map.groupBy(
+      chatEvidence.filter(
+        evidence =>
+          evidence.scope === "message" &&
+          evidence.evidenceClass === "strong" &&
+          H3_SOURCES.has(evidence.source) &&
+          chatById.get(evidence.ownerMessageId)?.convId === evidence.convId
+      ),
+      evidence => evidence.url
+    );
+    for (const use of browse) {
+      const evidence = nearestEvidence(
+        use,
+        evidenceByPage.get(use.pageURL) ?? [],
+        rules.H3.maxGapMs
+      );
+      if (evidence) {
+        addEdge(
+          use,
+          chatById.get(evidence.ownerMessageId),
+          `chat-${evidence.source}`
+        );
+      }
+    }
+  }
+  return edges;
+}
+
+/**
+ * Build experiment Actions and provide the source metadata needed for the eval join.
  *
  * @param {object} options Evaluation settings.
  * @param {string} options.variant Named grouping variant.
@@ -623,7 +889,8 @@ function joinRecord(ref) {
  * @returns {Promise<object>} Settings, Actions, source records, and diagnostics.
  */
 export async function evaluateActivityGrouping({ variant, cutoffMs, endMs }) {
-  if (variant !== "V1") {
+  const preset = EXPERIMENT_PRESETS.get(variant);
+  if (!preset) {
     throw new TypeError(`Unknown activity grouping variant: ${variant}`);
   }
   const records = await readActivityEvaluationRecords(cutoffMs, endMs);
@@ -633,21 +900,13 @@ export async function evaluateActivityGrouping({ variant, cutoffMs, endMs }) {
     chat_message: [],
   };
   const exclusions = [];
+  const edges = buildExperimentEdges(
+    prepareUses(records),
+    records.chatEvidence,
+    preset
+  );
   const actions = buildSessions(records, {
-    buildEdges(uses) {
-      const ordered = uses
-        .filter(use => !use.contextOnly)
-        .sort((a, b) => a.anchorMs - b.anchorMs);
-      const edges = [];
-      for (let i = 1; i < ordered.length; i++) {
-        const from = ordered[i - 1];
-        const to = ordered[i];
-        if (to.anchorMs - from.anchorMs <= V1_GAP_MS) {
-          edges.push({ from, to });
-        }
-      }
-      return edges;
-    },
+    buildEdges: () => edges,
     finalizePolicy(members) {
       const { retained, removed } = finalizeExperimentGroup(members);
       for (const { ref } of retained) {
@@ -665,10 +924,19 @@ export async function evaluateActivityGrouping({ variant, cutoffMs, endMs }) {
       return retained;
     },
   });
+  const diagnostics = { ...records.diagnostics, exclusions };
+  if (preset.rules) {
+    diagnostics.edges = edges;
+    diagnostics.edgesByReason = {};
+    for (const { reason } of edges) {
+      diagnostics.edgesByReason[reason] =
+        (diagnostics.edgesByReason[reason] ?? 0) + 1;
+    }
+  }
   return {
-    settings: { variant, cutoffMs, endMs, gapMs: V1_GAP_MS },
+    settings: { variant, cutoffMs, endMs, ...preset },
     actions,
     sourceRecords,
-    diagnostics: { ...records.diagnostics, exclusions },
+    diagnostics,
   };
 }
