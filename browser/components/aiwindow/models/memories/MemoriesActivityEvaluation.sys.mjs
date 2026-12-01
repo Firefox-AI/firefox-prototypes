@@ -5,7 +5,9 @@
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 import {
   MODEL_FEATURES,
+  makeJSONSchemaBlob,
   parseAndExtractJSON,
+  parseVersion,
 } from "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs";
 import { MESSAGE_ROLE } from "moz-src:///browser/components/aiwindow/ui/modules/AIWindowConstants.sys.mjs";
 import { SEARCH_ENGINE_DOMAINS } from "./MemoriesConstants.sys.mjs";
@@ -37,13 +39,39 @@ const lazy = XPCOMUtils.declareLazy({
   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
 
-const WINDOW_MS = 4 * 60 * 60 * 1000;
 const MICROS_PER_MS = 1000;
-const SEMANTIC_INFERENCE_TIMEOUT_MS = 60_000;
+const NAV_EDGE_MAX_GAP_MS = 900_000;
+const DEFAULT_PREPARATION = {
+  windowMs: 4 * 60 * 60 * 1000,
+  parentLookbackMs: 900_000,
+  attachmentBeforeMs: 5_000,
+  attachmentAfterMs: 1_000,
+  attachmentMarginMs: 1_000,
+  attachmentRatio: 2,
+  chatTextMaxLength: 1_000,
+};
+const DEFAULT_TFIDF = { minCosine: 0.45, minSharedTerms: 2 };
+const DEFAULT_INFERENCE_TIMEOUT_MS = 60_000;
+const SEMANTIC_EDGE_RESPONSE_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["edges"],
+  properties: {
+    edges: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["from", "to"],
+        properties: { from: { type: "string" }, to: { type: "string" } },
+      },
+    },
+  },
+};
 const V2_RULES = {
-  N1: { maxGapMs: 900_000 },
-  N2: { maxGapMs: 900_000 },
-  N3: { maxGapMs: 900_000 },
+  N1: { maxGapMs: NAV_EDGE_MAX_GAP_MS },
+  N2: { maxGapMs: NAV_EDGE_MAX_GAP_MS },
+  N3: { maxGapMs: NAV_EDGE_MAX_GAP_MS },
   H1: { maxGapMs: 900_000 },
   H2: { maxGapMs: null },
   H3: { maxGapMs: 900_000 },
@@ -70,7 +98,6 @@ const H3_SOURCES = new Set([
   "citation",
   "response-link",
 ]);
-const NAVIGATION_LOOKBACK_US = 15 * 60 * 1000 * MICROS_PER_MS;
 const SEARCH_QUERY_PARAMETERS = new Map([
   ["search.yahoo.com", "p"],
   ["startpage.com", "query"],
@@ -85,7 +112,7 @@ const SELECT_VISITS = `
     SELECT 1 FROM moz_historyvisits alternative
     WHERE alternative.place_id = parent.place_id AND alternative.id != parent.id
       AND alternative.id != v.id
-      AND alternative.visit_date >= v.visit_date - ${NAVIGATION_LOOKBACK_US}
+      AND alternative.visit_date >= v.visit_date - :lookbackUs
       AND alternative.visit_date < v.visit_date
   ) AS parent_ambiguous
   FROM moz_historyvisits v JOIN moz_places p ON p.id = v.place_id
@@ -139,14 +166,15 @@ function prepareBrowsingEvidence(record) {
  * @param {object} db The Places connection.
  * @param {number} cutoff Inclusive start in epoch microseconds.
  * @param {number} end Exclusive end in epoch microseconds.
+ * @param {number} lookbackUs Parent ambiguity horizon in microseconds.
  * @returns {Promise<object>} Eligible in-window visits and the unsupported count.
  */
-async function readWindowVisits(db, cutoff, end) {
+async function readWindowVisits(db, cutoff, end, lookbackUs) {
   const rows = await db.executeCached(
     `${SELECT_VISITS}
      WHERE v.visit_date >= :cutoff AND v.visit_date < :end
      ORDER BY v.visit_date, v.id`,
-    { cutoff, end }
+    { cutoff, end, lookbackUs }
   );
   const visits = rows
     .map(row => readVisit(row, false))
@@ -162,8 +190,9 @@ async function readWindowVisits(db, cutoff, end) {
  * @param {object} db The Places connection.
  * @param {object[]} visits In-window visits, extended in place.
  * @param {number} cutoff Inclusive window start in epoch microseconds.
+ * @param {number} lookbackUs Parent ambiguity horizon in microseconds.
  */
-async function addContextAncestors(db, visits, cutoff) {
+async function addContextAncestors(db, visits, cutoff, lookbackUs) {
   const seen = new Set(visits.map(visit => visit.id));
   const pending = [...visits];
   while (pending.length) {
@@ -174,7 +203,7 @@ async function addContextAncestors(db, visits, cutoff) {
     seen.add(parentVisitId);
     const [row] = await db.executeCached(
       `${SELECT_VISITS} WHERE v.id = :id AND v.visit_date < :cutoff`,
-      { id: parentVisitId, cutoff }
+      { id: parentVisitId, cutoff, lookbackUs }
     );
     if (row && lazy.isAllowedURLProtocol(row.getResultByName("url"))) {
       const ancestor = prepareBrowsingEvidence(readVisit(row, true));
@@ -265,18 +294,21 @@ async function readInteractions(db, cutoffMs, endMs) {
  *
  * @param {number} cutoffMs Inclusive start in epoch milliseconds.
  * @param {number} endMs Exclusive end in epoch milliseconds.
+ * @param {number} parentLookbackMs Parent ambiguity horizon in milliseconds.
  * @returns {Promise<object>} Eligible visits, interactions, and diagnostics.
  */
-async function readPlacesActivity(cutoffMs, endMs) {
+async function readPlacesActivity(cutoffMs, endMs, parentLookbackMs) {
+  const lookbackUs = parentLookbackMs * MICROS_PER_MS;
   const db = await lazy.PlacesUtils.promiseDBConnection();
   const cutoff = cutoffMs * MICROS_PER_MS;
   const windowVisits = await readWindowVisits(
     db,
     cutoff,
-    endMs * MICROS_PER_MS
+    endMs * MICROS_PER_MS,
+    lookbackUs
   );
   const { visits } = windowVisits;
-  await addContextAncestors(db, visits, cutoff);
+  await addContextAncestors(db, visits, cutoff, lookbackUs);
   const missingNavigationParents = markRedirectSources(visits);
   const { interactions, contextTwin, unsupportedURL } = await readInteractions(
     db,
@@ -306,10 +338,21 @@ async function readPlacesActivity(cutoffMs, endMs) {
  * @param {object[]} interactions Interactions overlapping the window.
  * @param {number} cutoffMs Inclusive start in epoch milliseconds.
  * @param {number} endMs Exclusive end in epoch milliseconds.
+ * @param {object} preparation Interaction attachment settings.
+ * @param {number} preparation.attachmentBeforeMs Maximum early visit offset.
+ * @param {number} preparation.attachmentAfterMs Maximum late visit offset.
+ * @param {number} preparation.attachmentMarginMs Minimum distance difference.
+ * @param {number} preparation.attachmentRatio Minimum distance ratio.
  * @returns {object} Selected interactions with grouping anchors and owners,
  *   the count skipped for resuming outside the window, and diagnostics.
  */
-function anchorInteractions(visits, interactions, cutoffMs, endMs) {
+function anchorInteractions(
+  visits,
+  interactions,
+  cutoffMs,
+  endMs,
+  { attachmentBeforeMs, attachmentAfterMs, attachmentMarginMs, attachmentRatio }
+) {
   const visitsByPlace = new Map();
   for (const visit of visits) {
     if (visit.contextOnly) {
@@ -328,7 +371,7 @@ function anchorInteractions(visits, interactions, cutoffMs, endMs) {
     const candidates = [];
     for (const visit of visitsByPlace.get(interaction.placeId) ?? []) {
       const offset = visit.anchorMs - interaction.createdAt;
-      if (offset >= -5000 && offset <= 1000) {
+      if (offset >= -attachmentBeforeMs && offset <= attachmentAfterMs) {
         candidates.push({ visit, distance: Math.abs(offset) });
       }
     }
@@ -339,8 +382,8 @@ function anchorInteractions(visits, interactions, cutoffMs, endMs) {
     }
     if (
       next &&
-      (next.distance - nearest.distance < 1000 ||
-        next.distance < 2 * nearest.distance)
+      (next.distance - nearest.distance < attachmentMarginMs ||
+        next.distance < attachmentRatio * nearest.distance)
     ) {
       ambiguousInteractions++;
       continue;
@@ -450,9 +493,10 @@ function findAssistantOwner(message, byId, usersByTurn) {
 /**
  * @param {object} chat Stored messages and ledgers for eligible conversations.
  * @param {number} cutoffMs First eligible user anchor.
+ * @param {number} chatTextMaxLength Maximum length of retained user text.
  * @returns {object} User uses, classified chat evidence, and evidence counts.
  */
-function prepareChatActivity(chat, cutoffMs) {
+function prepareChatActivity(chat, cutoffMs, chatTextMaxLength) {
   const { messages, ledgers } = chat;
   const userMessages = [];
   const chatEvidence = [];
@@ -491,7 +535,7 @@ function prepareChatActivity(chat, cutoffMs) {
           convId,
           anchorMs,
           pageURL,
-          text: body.slice(0, 1000),
+          text: body.slice(0, chatTextMaxLength),
         });
       }
 
@@ -576,35 +620,45 @@ function prepareChatActivity(chat, cutoffMs) {
 }
 
 /**
- * Read and prepare the records from the four-hour evaluation window.
+ * Read and prepare records from the evaluation window.
  *
  * @param {number} cutoffMs Inclusive start in epoch milliseconds.
  * @param {number} endMs Exclusive end in epoch milliseconds.
+ * @param {object} [preparation] Resolved activity preparation settings.
  * @returns {Promise<object>} Records with V1 anchors and original store keys.
  */
-export async function readActivityEvaluationRecords(cutoffMs, endMs) {
+export async function readActivityEvaluationRecords(
+  cutoffMs,
+  endMs,
+  preparation = DEFAULT_PREPARATION
+) {
   if (
     !Number.isSafeInteger(cutoffMs * MICROS_PER_MS) ||
     !Number.isSafeInteger(endMs * MICROS_PER_MS) ||
     !Number.isSafeInteger(cutoffMs) ||
     !Number.isSafeInteger(endMs) ||
-    endMs - cutoffMs !== WINDOW_MS
+    endMs - cutoffMs !== preparation.windowMs
   ) {
     throw new TypeError(
-      "Expected a four-hour evaluation window in epoch milliseconds"
+      "Expected an evaluation window matching windowMs in epoch milliseconds"
     );
   }
   const [places, chat] = await Promise.all([
-    readPlacesActivity(cutoffMs, endMs),
+    readPlacesActivity(cutoffMs, endMs, preparation.parentLookbackMs),
     lazy.ChatStore.getActivityMessages(cutoffMs, endMs),
   ]);
   const anchored = anchorInteractions(
     places.visits,
     places.interactions,
     cutoffMs,
-    endMs
+    endMs,
+    preparation
   );
-  const prepared = prepareChatActivity(chat, cutoffMs);
+  const prepared = prepareChatActivity(
+    chat,
+    cutoffMs,
+    preparation.chatTextMaxLength
+  );
   const skippedByReason = {
     ...places.skippedByReason,
     resumeOutsideWindow: anchored.resumeOutsideWindow,
@@ -961,9 +1015,15 @@ function prepareSemanticGroups(uses, groups, perUse) {
  * Match C3a groups by TF-IDF cosine similarity with an every-pair merge guard.
  *
  * @param {object[]} groups Structural groups and their retained evidence.
+ * @param {object} [settings] TF-IDF acceptance thresholds.
+ * @param {number} settings.minCosine Minimum cosine similarity.
+ * @param {number} settings.minSharedTerms Minimum number of shared terms.
  * @returns {string[][]} Accepted pairs of group IDs.
  */
-export function matchContentGroups(groups) {
+export function matchContentGroups(
+  groups,
+  { minCosine, minSharedTerms } = DEFAULT_TFIDF
+) {
   const documentFrequency = new Map();
   const documents = groups.map(({ id, evidence }) => {
     const terms = new Map();
@@ -1012,7 +1072,7 @@ export function matchContentGroups(groups) {
           shared++;
         }
       }
-      if (shared >= 2 && score >= 0.45) {
+      if (shared >= minSharedTerms && score >= minCosine) {
         matches[left].add(right);
         matches[right].add(left);
         candidates.push({ left, right, score });
@@ -1042,15 +1102,29 @@ export function matchContentGroups(groups) {
 
 /**
  * @param {object[]} groups Prepared structural groups with prompt evidence.
+ * @param {number} timeoutMs Inference timeout in milliseconds.
+ * @param {number} [temperature] Model temperature override.
  * @returns {Promise<object>} Model edges and inference provenance.
  */
-async function inferSemanticEdges(groups) {
+async function inferSemanticEdges(groups, timeoutMs, temperature) {
   const feature = MODEL_FEATURES.MEMORIES_ACTIVITY_GROUPING;
   const conversation = await lazy.buildConversation(feature);
   const { prompt, version } = await lazy.loadPrompt(feature, {
     module: "system-instructions",
     model: conversation.engine.model,
   });
+  // Older Remote Settings records request a bare array.
+  const structured = parseVersion(version)?.minor >= 1;
+  const inferenceParams = {
+    ...(structured && {
+      response_format: makeJSONSchemaBlob(
+        "ActivityGroupingEdges",
+        SEMANTIC_EDGE_RESPONSE_SCHEMA,
+        true
+      ),
+    }),
+    ...(temperature === undefined ? {} : { temperature }),
+  };
   conversation.setSystemMessage(prompt);
   conversation.addUserMessage(
     JSON.stringify(
@@ -1064,19 +1138,38 @@ async function inferSemanticEdges(groups) {
   conversation.securityProperties.setUntrustedInput();
   const token = await lazy.AuthProvider.getToken();
   const controller = new AbortController();
-  const timeout = lazy.setTimeout(
-    () => controller.abort(),
-    SEMANTIC_INFERENCE_TIMEOUT_MS
-  );
+  const timeout = lazy.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await conversation.run({
       token,
       signal: controller.signal,
+      inferenceParams,
     });
+    const output = parseAndExtractJSON(response, undefined);
+    if (output === undefined) {
+      const length = response?.finalOutput?.length ?? 0;
+      throw new TypeError(
+        `Invalid semantic edge array (unparseable JSON, ${length} characters)`
+      );
+    }
+    if (
+      structured &&
+      !lazy.JsonSchema.validate(output, SEMANTIC_EDGE_RESPONSE_SCHEMA).valid
+    ) {
+      throw new TypeError(
+        "Invalid semantic edge array (response schema mismatch)"
+      );
+    }
     return {
-      edges: parseAndExtractJSON(response, null),
+      edges: structured
+        ? output.edges.map(({ from, to }) => [from, to])
+        : output,
       model: conversation.engine.model,
       promptVersion: version,
+      inferenceParameters: {
+        ...conversation.parameters,
+        ...inferenceParams,
+      },
     };
   } finally {
     lazy.clearTimeout(timeout);
@@ -1110,6 +1203,88 @@ function resolveSemanticEdges(groups, pairs) {
   });
 }
 
+function resolveExperimentConfig(config, preset) {
+  const isDuration = value =>
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    Number.isSafeInteger(value * MICROS_PER_MS);
+  const isFraction = value =>
+    Number.isFinite(value) && value >= 0 && value <= 1;
+  const navigationRules = ["N1", "N2", "N3"];
+  const defaults = { ...DEFAULT_PREPARATION };
+  const checks = {
+    windowMs: value => isDuration(value) && value > 0,
+    parentLookbackMs: isDuration,
+    attachmentBeforeMs: isDuration,
+    attachmentAfterMs: isDuration,
+    attachmentMarginMs: isDuration,
+    attachmentRatio: value => Number.isFinite(value) && value >= 1,
+    chatTextMaxLength: isDuration,
+  };
+
+  if (preset.rules) {
+    const presetRules = Object.keys(preset.rules);
+    defaults.enabledRules = presetRules;
+    checks.enabledRules = value =>
+      Array.isArray(value) &&
+      new Set(value).size === value.length &&
+      value.every(rule => presetRules.includes(rule));
+    if (navigationRules.some(rule => preset.rules[rule])) {
+      defaults.navEdgeMaxGapMs = NAV_EDGE_MAX_GAP_MS;
+      checks.navEdgeMaxGapMs = isDuration;
+    }
+    for (const rule of ["H1", "H2", "H3"]) {
+      if (preset.rules[rule]) {
+        const key = `${rule.toLowerCase()}MaxGapMs`;
+        defaults[key] = preset.rules[rule].maxGapMs;
+        checks[key] = value =>
+          isDuration(value) || (rule === "H2" && value === null);
+      }
+    }
+    if (preset.rules.C3a) {
+      Object.assign(defaults, DEFAULT_TFIDF);
+      checks.minCosine = isFraction;
+      checks.minSharedTerms = value => Number.isSafeInteger(value) && value > 0;
+    }
+    if (preset.rules.C3b || preset.rules.O1) {
+      defaults.inferenceTimeoutMs = DEFAULT_INFERENCE_TIMEOUT_MS;
+      checks.inferenceTimeoutMs = value =>
+        isDuration(value) && value > 0 && value <= 2_147_483_647;
+      checks.temperature = value =>
+        Number.isFinite(value) && value >= 0 && value <= 2;
+    }
+  } else {
+    defaults.gapMs = preset.gapMs;
+    checks.gapMs = isDuration;
+  }
+
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    throw new TypeError("Invalid activity grouping config");
+  }
+  for (const [key, value] of Object.entries(config)) {
+    if (!Object.hasOwn(checks, key) || !checks[key](value)) {
+      throw new TypeError(`Invalid activity grouping setting: ${key}`);
+    }
+  }
+
+  const effective = { ...defaults, ...config };
+  if (!preset.rules) {
+    return { effective, grouping: { gapMs: effective.gapMs } };
+  }
+
+  const rules = {};
+  for (const rule of effective.enabledRules) {
+    if (navigationRules.includes(rule)) {
+      rules[rule] = { maxGapMs: effective.navEdgeMaxGapMs };
+    } else if (["H1", "H2", "H3"].includes(rule)) {
+      rules[rule] = { maxGapMs: effective[`${rule.toLowerCase()}MaxGapMs`] };
+    } else {
+      rules[rule] = preset.rules[rule];
+    }
+  }
+  return { effective, grouping: { rules } };
+}
+
 /**
  * Build experiment Actions and provide the source metadata needed for the eval join.
  *
@@ -1117,20 +1292,37 @@ function resolveSemanticEdges(groups, pairs) {
  * @param {string} options.variant Named grouping variant.
  * @param {number} options.cutoffMs Inclusive window start.
  * @param {number} options.endMs Exclusive window end and seed anchor.
+ * @param {object} [options.config] Runner settings that override the preset.
  * @returns {Promise<object>} Finalized Actions and evaluation evidence.
  */
-export async function evaluateActivityGrouping({ variant, cutoffMs, endMs }) {
+export async function evaluateActivityGrouping({
+  variant,
+  cutoffMs,
+  endMs,
+  config,
+}) {
   const preset = EXPERIMENT_PRESETS.get(variant);
   if (!preset) {
     throw new TypeError(`Unknown activity grouping variant: ${variant}`);
   }
-  const records = await readActivityEvaluationRecords(cutoffMs, endMs);
-  const settings = { variant, cutoffMs, endMs, ...preset };
+  const { effective, grouping } = resolveExperimentConfig(
+    config === undefined ? {} : config,
+    preset
+  );
+  const records = await readActivityEvaluationRecords(
+    cutoffMs,
+    endMs,
+    effective
+  );
+  const settings = { variant, cutoffMs, endMs, ...grouping };
+  if (config !== undefined) {
+    settings.config = effective;
+  }
   const uses = prepareUses(records);
-  const edges = buildExperimentEdges(uses, records.chatEvidence, preset);
+  const edges = buildExperimentEdges(uses, records.chatEvidence, grouping);
   let semanticEdges = [];
   let semanticResult;
-  const semanticRule = SEMANTIC_RULES.find(rule => preset.rules?.[rule]);
+  const semanticRule = SEMANTIC_RULES.find(rule => grouping.rules?.[rule]);
   if (semanticRule) {
     const groups = prepareSemanticGroups(
       uses,
@@ -1139,8 +1331,12 @@ export async function evaluateActivityGrouping({ variant, cutoffMs, endMs }) {
     );
     const inference =
       semanticRule === "C3a"
-        ? { edges: matchContentGroups(groups) }
-        : await inferSemanticEdges(groups);
+        ? { edges: matchContentGroups(groups, effective) }
+        : await inferSemanticEdges(
+            groups,
+            effective.inferenceTimeoutMs,
+            effective.temperature
+          );
     semanticEdges = resolveSemanticEdges(groups, inference.edges);
     semanticResult = {
       ...inference,
@@ -1173,7 +1369,7 @@ export async function evaluateActivityGrouping({ variant, cutoffMs, endMs }) {
     },
   });
   const diagnostics = { ...records.diagnostics, exclusions };
-  if (preset.rules) {
+  if (grouping.rules || config !== undefined) {
     diagnostics.edges = edges;
     diagnostics.edgesByReason = {};
     for (const { reason } of edges) {

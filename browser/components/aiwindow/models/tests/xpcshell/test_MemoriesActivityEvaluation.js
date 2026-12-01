@@ -904,12 +904,13 @@ const semanticSystemPrompt = "Connect groups by common outcome.";
  *
  * @param {function(sinon.SinonStub): Promise} test Receives the engine's
  *   `run` stub, which returns no edges by default.
+ * @param {string} [version] The prompt version.
  */
-async function withGroupingModel(test) {
+async function withGroupingModel(test, version = "1.1") {
   const record = {
     feature: MODEL_FEATURES.MEMORIES_ACTIVITY_GROUPING,
     model: semanticModel,
-    version: "1.0",
+    version,
   };
   _setRemoteClientForTesting({
     get: async () => [
@@ -917,7 +918,7 @@ async function withGroupingModel(test) {
         ...record,
         kind: "params",
         is_default: true,
-        modules: [{ name: "system-instructions", version: "1.0" }],
+        modules: [{ name: "system-instructions", version }],
       },
       {
         ...record,
@@ -928,7 +929,9 @@ async function withGroupingModel(test) {
     ],
   });
   const sandbox = sinon.createSandbox();
-  const run = sandbox.stub().resolves({ finalOutput: "[]" });
+  const run = sandbox.stub().resolves({
+    finalOutput: version === "1.0" ? "[]" : '{"edges":[]}',
+  });
   sandbox.stub(openAIEngine, "build").resolves({ model: semanticModel, run });
   sandbox.stub(AuthProvider, "getToken").resolves("test-token");
   try {
@@ -963,7 +966,11 @@ add_task(async function test_c3b_sends_only_content_to_the_model() {
       C3b: {},
     });
     Assert.equal(result.C3b.model, semanticModel);
-    Assert.equal(result.C3b.promptVersion, "1.0");
+    Assert.equal(result.C3b.promptVersion, "1.1");
+    const format = run.lastCall.args[0].inferenceParams.response_format;
+    Assert.equal(format.type, "json_schema");
+    Assert.equal(format.json_schema.strict, true);
+    Assert.deepEqual(result.C3b.inferenceParameters.response_format, format);
     const [system] = run.lastCall.args[0].args;
     Assert.equal(run.lastCall.args[0].token, "test-token");
     Assert.equal(system.content, semanticSystemPrompt);
@@ -998,7 +1005,11 @@ add_task(async function test_c3b_merges_groups_read_before_inference() {
         url: redirectBase + "changed",
         visitDate: new Date(cutoff + 1_100_000),
       });
-      return { finalOutput: JSON.stringify(edges) };
+      return {
+        finalOutput: JSON.stringify({
+          edges: edges.map(([from, to]) => ({ from, to })),
+        }),
+      };
     });
 
     const merged = await evaluateActivityGrouping(v5Options);
@@ -1014,21 +1025,39 @@ add_task(async function test_c3b_merges_groups_read_before_inference() {
   });
 });
 
+add_task(async function test_c3b_accepts_prompt_1_0_arrays() {
+  await seedSemanticFixture();
+  await withGroupingModel(async run => {
+    await evaluateActivityGrouping(v5Options);
+    const [first, second] = lastModelInput(run);
+    const edges = [[first.id, second.id]];
+    run.resolves({ finalOutput: JSON.stringify(edges) });
+    const result = await evaluateActivityGrouping(v5Options);
+    Assert.deepEqual(result.C3b.edges, edges);
+    Assert.ok(!("response_format" in run.lastCall.args[0].inferenceParams));
+  }, "1.0");
+});
+
 add_task(async function test_c3b_rejects_invalid_model_output() {
   await seedSemanticFixture();
   await withGroupingModel(async run => {
     await evaluateActivityGrouping(v5Options);
     const [main, , , unlinked] = lastModelInput(run).map(({ id }) => id);
-    for (const badEdges of [
-      [[main]],
-      [[main, "unknown"]],
-      [[unlinked, unlinked]],
+    for (const [finalOutput, error] of [
+      ['{"edges":[', /unparseable JSON/],
+      ["[]", /response schema mismatch/],
+      [JSON.stringify({ edges: [{ from: main }] }), /response schema mismatch/],
+      [
+        JSON.stringify({ edges: [{ from: main, to: "unknown" }] }),
+        /Invalid semantic edge endpoint/,
+      ],
+      [
+        JSON.stringify({ edges: [{ from: unlinked, to: unlinked }] }),
+        /Invalid semantic edge endpoint/,
+      ],
     ]) {
-      run.resolves({ finalOutput: JSON.stringify(badEdges) });
-      await Assert.rejects(
-        evaluateActivityGrouping(v5Options),
-        /Invalid semantic edge/
-      );
+      run.resolves({ finalOutput });
+      await Assert.rejects(evaluateActivityGrouping(v5Options), error);
     }
     run.rejects(new Error("model unavailable"));
     await Assert.rejects(
@@ -1081,7 +1110,11 @@ add_task(async function test_o1_sends_one_use_per_group() {
     Assert.ok(v4.O1.groups.every(({ members }) => members.length === 1));
 
     const usePair = [uses[0].id, uses[1].id];
-    run.resolves({ finalOutput: JSON.stringify([usePair]) });
+    run.resolves({
+      finalOutput: JSON.stringify({
+        edges: [{ from: usePair[0], to: usePair[1] }],
+      }),
+    });
     const merged = await evaluateActivityGrouping(v4Options);
     Assert.deepEqual(merged.O1.edges, [usePair]);
     Assert.equal(merged.actions.length, v4.actions.length - 1);
@@ -1314,4 +1347,74 @@ add_task(function test_v2_chat_edge_rules() {
     ["v-forward", "m-from-page", "chat-citation"],
     ["v-at-gap", "m-from-page", "chat-response-link"],
   ]);
+});
+
+add_task(async function test_runner_config() {
+  const options = { variant: "V1", cutoffMs: cutoff, endMs: end };
+  const invalid = [
+    ["unknown", 1],
+    ["windowMs", 0],
+    ["attachmentRatio", 0.5],
+    ["navEdgeMaxGapMs", 100],
+  ];
+  for (const [key, value] of invalid) {
+    await Assert.rejects(
+      evaluateActivityGrouping({ ...options, config: { [key]: value } }),
+      new RegExp(`Invalid activity grouping setting: ${key}`)
+    );
+  }
+
+  const legacy = await evaluateActivityGrouping(options);
+  const configured = await evaluateActivityGrouping({ ...options, config: {} });
+  const nav = await evaluateActivityGrouping({
+    ...options,
+    variant: "V2",
+    config: { navEdgeMaxGapMs: 100 },
+  });
+  Assert.deepEqual(configured.actions, legacy.actions);
+  for (const key of [
+    "windowMs",
+    "parentLookbackMs",
+    "attachmentBeforeMs",
+    "attachmentAfterMs",
+    "attachmentMarginMs",
+    "attachmentRatio",
+    "chatTextMaxLength",
+  ]) {
+    Assert.equal(configured.settings.config[key], nav.settings.config[key]);
+  }
+  Assert.equal(nav.settings.config.navEdgeMaxGapMs, 100);
+  Assert.equal(nav.settings.rules.H1.maxGapMs, 900_000);
+  Assert.equal(nav.settings.rules.H2.maxGapMs, null);
+  Assert.equal(nav.settings.rules.H3.maxGapMs, 900_000);
+  const url = "https://gap.example/";
+  for (const offset of [99, 100, 101]) {
+    const uses = [
+      edgeVisit("parent", 0, { pageURL: url }),
+      edgeVisit("child", offset, { parentVisitId: "parent" }),
+      edgeVisit("repeat", offset, { pageURL: url }),
+      edgeVisit("referrer-child", offset),
+      edgeInteraction("referrer-interaction", offset, {
+        attachedVisitId: "referrer-child",
+        referrerPlaceId: "parent",
+      }),
+    ];
+    const edges = buildExperimentEdges(uses, [], nav.settings);
+    for (const reason of [
+      "navigation",
+      "interaction-referrer",
+      "same-resource",
+    ]) {
+      Assert.equal(
+        edges.some(edge => edge.reason === reason),
+        offset <= 100
+      );
+    }
+    const c1 = { rules: { ...nav.settings.rules, C1: { maxGapMs: null } } };
+    Assert.ok(
+      buildExperimentEdges(uses, [], c1).some(
+        edge => edge.reason === "url-identity"
+      )
+    );
+  }
 });
