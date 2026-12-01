@@ -29,6 +29,9 @@ const lazy = XPCOMUtils.declareLazy({
   sanitizeUntrustedContent:
     "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs",
   JsonSchema: "resource://gre/modules/JsonSchema.sys.mjs",
+  embeddingsGeneratorFactory:
+    "chrome://global/content/ml/EmbeddingsGenerator.sys.mjs",
+  cosSim: "chrome://global/content/ml/NLPUtils.sys.mjs",
   AuthProvider:
     "moz-src:///browser/components/aiwindow/models/AuthProvider.sys.mjs",
   buildConversation:
@@ -50,7 +53,8 @@ const DEFAULT_PREPARATION = {
   attachmentRatio: 2,
   chatTextMaxLength: 1_000,
 };
-const DEFAULT_TFIDF = { minCosine: 0.45, minSharedTerms: 2 };
+const DEFAULT_EMBEDDING_MIN_COSINE = 0.65;
+const EMBEDDING_BATCH_SIZE = 32;
 const DEFAULT_INFERENCE_TIMEOUT_MS = 60_000;
 const SEMANTIC_EDGE_RESPONSE_SCHEMA = {
   type: "object",
@@ -87,11 +91,6 @@ const EXPERIMENT_PRESETS = new Map([
   ["V7", { rules: { ...V2_RULES, C1, C3a: {} } }],
 ]);
 const SEMANTIC_RULES = ["C3a", "C3b", "O1"];
-const CONTENT_STOP_WORDS = new Set(
-  "a an and are as at be by can com for from how i in is it me my of on or please that the this to was what with you your".split(
-    " "
-  )
-);
 const H3_SOURCES = new Set([
   "context-mention",
   "user-link",
@@ -1012,67 +1011,93 @@ function prepareSemanticGroups(uses, groups, perUse) {
 }
 
 /**
- * Match C3a groups by TF-IDF cosine similarity with an every-pair merge guard.
+ * Match C3a groups by contextual embedding cosine with an every-pair guard.
  *
  * @param {object[]} groups Structural groups and their retained evidence.
- * @param {object} [settings] TF-IDF acceptance thresholds.
- * @param {number} settings.minCosine Minimum cosine similarity.
- * @param {number} settings.minSharedTerms Minimum number of shared terms.
- * @returns {string[][]} Accepted pairs of group IDs.
+ * @param {number} minCosine Minimum cosine similarity.
+ * @returns {Promise<object>} Accepted pairs and matching diagnostics.
  */
-export function matchContentGroups(
-  groups,
-  { minCosine, minSharedTerms } = DEFAULT_TFIDF
-) {
-  const documentFrequency = new Map();
-  const documents = groups.map(({ id, evidence }) => {
-    const terms = new Map();
-    for (const use of evidence) {
-      const text =
-        use.source_type === "chat_message"
-          ? use.text
-          : `${use.displayTitle} ${use.searchQuery}`;
-      const words = new Set(text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu));
-      for (const word of words) {
-        if (!CONTENT_STOP_WORDS.has(word)) {
-          terms.set(word, (terms.get(word) ?? 0) + 1);
-        }
+export async function matchContentGroups(groups, minCosine) {
+  const result = {
+    method: "contextual-embedding",
+    embeddingMinCosine: minCosine,
+    candidatePairCount: 0,
+    edges: [],
+  };
+  const clean = text => lazy.sanitizeUntrustedContent(text, true).trim();
+  const documents = groups
+    .map(({ id, evidence }) => ({
+      id,
+      texts: evidence
+        .map(use => {
+          if (use.source_type === "chat_message") {
+            return clean(use.text);
+          }
+          const query = clean(use.searchQuery);
+          const title = clean(use.displayTitle);
+          return query === title
+            ? title
+            : [query, title].filter(Boolean).join(". ");
+        })
+        .filter(Boolean),
+    }))
+    .filter(({ texts }) => texts.length);
+  if (documents.length < 2) {
+    return result;
+  }
+
+  const embedder = lazy.embeddingsGeneratorFactory.forGeneral();
+  const textByIndex = [...new Set(documents.flatMap(({ texts }) => texts))];
+  const vectors = new Map();
+  for (let i = 0; i < textByIndex.length; i += EMBEDDING_BATCH_SIZE) {
+    const batch = textByIndex.slice(i, i + EMBEDDING_BATCH_SIZE);
+    const response = await embedder.embedMany(batch);
+    const output = response?.output ?? response;
+    if (
+      !Array.isArray(output) ||
+      output.length !== batch.length ||
+      output.some(
+        vector =>
+          (!Array.isArray(vector) && !ArrayBuffer.isView(vector)) ||
+          vector.length !== embedder.embeddingSize ||
+          !vector.every(Number.isFinite) ||
+          !vector.some(value => value !== 0)
+      )
+    ) {
+      throw new TypeError("Invalid activity embedding batch");
+    }
+    batch.forEach((text, index) => vectors.set(text, output[index]));
+  }
+  const { featureId, modelId, modelRevision, backend } = (
+    await embedder.ensureEngine()
+  ).pipelineOptions;
+  result.embeddingModel = {
+    featureId,
+    ...(modelId && { modelId }),
+    ...(modelRevision && { modelRevision }),
+    backend,
+    dimensions: embedder.embeddingSize,
+  };
+
+  // Pool each use separately so the embedder's token limit does not drop
+  // later uses from long groups. Cosine is invariant to the mean's divisor.
+  const centroids = documents.map(({ texts }) => {
+    const sum = new Float64Array(embedder.embeddingSize);
+    for (const text of texts) {
+      const vector = vectors.get(text);
+      for (let i = 0; i < sum.length; i++) {
+        sum[i] += vector[i];
       }
     }
-    for (const word of terms.keys()) {
-      documentFrequency.set(word, (documentFrequency.get(word) ?? 0) + 1);
-    }
-    return { id, terms };
+    return sum;
   });
-  for (const { terms } of documents) {
-    let squaredNorm = 0;
-    for (const [word, count] of terms) {
-      const weight =
-        count *
-        (1 +
-          Math.log((documents.length + 1) / (documentFrequency.get(word) + 1)));
-      terms.set(word, weight);
-      squaredNorm += weight * weight;
-    }
-    for (const [word, weight] of terms) {
-      terms.set(word, weight / Math.sqrt(squaredNorm));
-    }
-  }
 
   const matches = documents.map(() => new Set());
   const candidates = [];
   for (let left = 0; left < documents.length; left++) {
     for (let right = left + 1; right < documents.length; right++) {
-      let score = 0;
-      let shared = 0;
-      for (const [word, weight] of documents[left].terms) {
-        const other = documents[right].terms.get(word);
-        if (other !== undefined) {
-          score += weight * other;
-          shared++;
-        }
-      }
-      if (shared >= minSharedTerms && score >= minCosine) {
+      const score = lazy.cosSim(centroids[left], centroids[right]);
+      if (score >= minCosine) {
         matches[left].add(right);
         matches[right].add(left);
         candidates.push({ left, right, score });
@@ -1082,7 +1107,7 @@ export function matchContentGroups(
 
   candidates.sort((a, b) => b.score - a.score);
   const constituents = documents.map((_, index) => [index]);
-  const pairs = [];
+  result.candidatePairCount = candidates.length;
   for (const { left, right } of candidates) {
     const first = constituents[left];
     const second = constituents[right];
@@ -1094,10 +1119,10 @@ export function matchContentGroups(
       for (const member of combined) {
         constituents[member] = combined;
       }
-      pairs.push([documents[left].id, documents[right].id]);
+      result.edges.push([documents[left].id, documents[right].id]);
     }
   }
-  return pairs;
+  return result;
 }
 
 /**
@@ -1208,8 +1233,6 @@ function resolveExperimentConfig(config, preset) {
     Number.isSafeInteger(value) &&
     value >= 0 &&
     Number.isSafeInteger(value * MICROS_PER_MS);
-  const isFraction = value =>
-    Number.isFinite(value) && value >= 0 && value <= 1;
   const navigationRules = ["N1", "N2", "N3"];
   const defaults = { ...DEFAULT_PREPARATION };
   const checks = {
@@ -1242,9 +1265,9 @@ function resolveExperimentConfig(config, preset) {
       }
     }
     if (preset.rules.C3a) {
-      Object.assign(defaults, DEFAULT_TFIDF);
-      checks.minCosine = isFraction;
-      checks.minSharedTerms = value => Number.isSafeInteger(value) && value > 0;
+      defaults.embeddingMinCosine = DEFAULT_EMBEDDING_MIN_COSINE;
+      checks.embeddingMinCosine = value =>
+        Number.isFinite(value) && value > 0 && value <= 1;
     }
     if (preset.rules.C3b || preset.rules.O1) {
       defaults.inferenceTimeoutMs = DEFAULT_INFERENCE_TIMEOUT_MS;
@@ -1331,7 +1354,7 @@ export async function evaluateActivityGrouping({
     );
     const inference =
       semanticRule === "C3a"
-        ? { edges: matchContentGroups(groups, effective) }
+        ? await matchContentGroups(groups, effective.embeddingMinCosine)
         : await inferSemanticEdges(
             groups,
             effective.inferenceTimeoutMs,

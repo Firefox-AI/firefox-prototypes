@@ -37,6 +37,9 @@ const {
 } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/ui/modules/ChatStore.sys.mjs"
 );
+const { embeddingsGeneratorFactory } = ChromeUtils.importESModule(
+  "chrome://global/content/ml/EmbeddingsGenerator.sys.mjs"
+);
 const cutoff = 1_700_000_000_000;
 const end = cutoff + 4 * 60 * 60 * 1000;
 
@@ -1088,11 +1091,16 @@ add_task(async function test_c1_merges_urls_before_semantic_grouping() {
     Assert.equal(groupsWithFirst.length, 1, "V3 sends repeat visits together");
     Assert.equal(groupsWithFirst[0].evidence.length, 2);
 
-    for (const variant of ["V5", "V6", "V7"]) {
-      const result = await evaluateActivityGrouping({ ...v5Options, variant });
-      Assert.deepEqual(result.settings.rules.C1, { maxGapMs: null });
-      Assert.equal(result.diagnostics.edgesByReason["url-identity"], 1);
-    }
+    await withContextualEmbedder(async () => {
+      for (const variant of ["V5", "V6", "V7"]) {
+        const result = await evaluateActivityGrouping({
+          ...v5Options,
+          variant,
+        });
+        Assert.deepEqual(result.settings.rules.C1, { maxGapMs: null });
+        Assert.equal(result.diagnostics.edgesByReason["url-identity"], 1);
+      }
+    });
   });
 });
 
@@ -1121,30 +1129,93 @@ add_task(async function test_o1_sends_one_use_per_group() {
   });
 });
 
-add_task(async function test_c3a_matches_groups_without_the_model() {
+/**
+ * Run C3a with the real contextual embedder and a stubbed ML engine.
+ *
+ * @param {Function} test Receives the engine run stub.
+ */
+async function withContextualEmbedder(test) {
+  const embedder = embeddingsGeneratorFactory.forGeneral();
+  Assert.equal(embedder.options.engineConfigId, "onnx");
+  const sandbox = sinon.createSandbox();
+  const run = sandbox.stub().callsFake(({ args: [texts] }) => ({
+    output: texts.map(() => [1, ...Array(embedder.embeddingSize - 1).fill(0)]),
+  }));
+  embedder.setEngine({
+    run,
+    pipelineOptions: {
+      modelId: "test-embedding",
+      modelRevision: "main",
+      backend: "onnx",
+    },
+  });
+  sandbox.stub(embeddingsGeneratorFactory, "forGeneral").returns(embedder);
+  try {
+    await test(run, embedder.embeddingSize);
+  } finally {
+    sandbox.restore();
+  }
+}
+
+add_task(async function test_c3a_evaluates_with_contextual_embeddings() {
   await seedSemanticFixture();
-  await withGroupingModel(async run => {
-    for (const variant of ["V6", "V7"]) {
-      const result = await evaluateActivityGrouping({ ...v5Options, variant });
-      Assert.ok(result.settings.rules.C3a, `${variant} enables C3a`);
-      Assert.ok(Array.isArray(result.C3a.edges));
-      Assert.ok(result.C3a.groups.length);
-      Assert.ok(!("model" in result.C3a));
-    }
-    Assert.ok(run.notCalled, "C3a does not call the model");
+  await withGroupingModel(async llmRun => {
+    await withContextualEmbedder(async embeddingRun => {
+      for (const variant of ["V6", "V7"]) {
+        const result = await evaluateActivityGrouping({
+          ...v5Options,
+          variant,
+          config: { embeddingMinCosine: 0.7 },
+        });
+        Assert.ok(result.settings.rules.C3a, `${variant} enables C3a`);
+        Assert.equal(result.settings.config.embeddingMinCosine, 0.7);
+        Assert.equal(result.C3a.method, "contextual-embedding");
+        Assert.equal(result.C3a.embeddingMinCosine, 0.7);
+        Assert.equal(result.C3a.embeddingModel.modelId, "test-embedding");
+        Assert.greater(result.C3a.edges.length, 0);
+        Assert.equal(result.actions.length, 1);
+        Assert.ok(embeddingRun.lastCall.args[0].args[0].includes("first"));
+      }
+      Assert.ok(llmRun.notCalled, "C3a uses the on-device model");
+      embeddingRun.resolves({ output: [] });
+      await Assert.rejects(
+        evaluateActivityGrouping({ ...v5Options, variant: "V7" }),
+        /Invalid activity embedding batch/
+      );
+    });
   });
 });
 
-add_task(function test_c3a_does_not_chain_unrelated_groups() {
+add_task(async function test_c3a_does_not_chain_unrelated_groups() {
   const groups = [
-    "hotel tokyo",
-    "hotel tokyo museums tickets",
-    "museums tickets",
-  ].map((text, index) => ({
+    ["lodging"],
+    ["lodging", "hotel near galleries"],
+    ["museums"],
+    [" "],
+  ].map((texts, index) => ({
     id: `g${index + 1}`,
-    evidence: [{ source_type: "chat_message", text }],
+    evidence: texts.map(text => ({ source_type: "chat_message", text })),
   }));
-  Assert.deepEqual(matchContentGroups(groups), [["g1", "g2"]]);
+  await withContextualEmbedder(async (run, dimension) => {
+    const vectors = [
+      [1, 0],
+      [0.28, 0.96],
+      [0, 1],
+    ].map(vector => [...vector, ...Array(dimension - vector.length).fill(0)]);
+    run.resolves({ output: vectors });
+    const result = await matchContentGroups(groups, 0.55);
+    Assert.deepEqual(run.firstCall.args[0].args, [
+      ["lodging", "hotel near galleries", "museums"],
+    ]);
+    Assert.equal(result.candidatePairCount, 2);
+    Assert.deepEqual(result.edges, [["g1", "g2"]]);
+    run.resetHistory();
+    Assert.deepEqual(
+      (await matchContentGroups(groups.slice(3), 0.55)).edges,
+      []
+    );
+    Assert.ok(run.notCalled);
+  });
 });
 
 /**
