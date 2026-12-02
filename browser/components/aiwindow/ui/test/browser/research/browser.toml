@@ -1,4 +1,10 @@
 [DEFAULT]
+prefs = [
+  # /research is an agent command, which needs the agent.
+  "browser.smartwindow.agent.enabled=true",
+  # Research is off by default until it ships.
+  "browser.smartwindow.research.enabled=true",
+]
 support-files = [
   "head.js",
   "!/browser/components/aiwindow/ui/test/browser/head.js",
@@ -6,3 +12,5 @@ support-files = [
 ]
 
 ["browser_research_agent.js"]
+
+["browser_research_chat.js"]

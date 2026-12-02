@@ -2551,6 +2551,8 @@ pref("browser.smartwindow.agent.expiry.maxAgeDays", 90);
 // Lets "Write it for me" in the monitor create form fill in a generated task
 // name and condition.
 pref("browser.smartwindow.agent.suggestions.enabled", true);
+// Research: /research, its chat card, status bar and Tasks entries (bug 2087568).
+pref("browser.smartwindow.research.enabled", false);
 
 
 // Smart Window: Exa search endpoint, used by the search_the_web agentic flow (bug 2037948)

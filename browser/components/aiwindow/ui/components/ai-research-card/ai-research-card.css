@@ -1,0 +1,80 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+:host {
+  display: block;
+  /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+  max-inline-size: min(100%, var(--size-layout-large));
+}
+
+.research-status-wrapper {
+  display: flex;
+  align-items: center;
+  gap: var(--space-small);
+  padding: var(--space-medium);
+  border: var(--border-width) solid var(--smartwindow-border-color, var(--border-color));
+  border-radius: var(--border-radius-large);
+  background-color: var(--background-color-box);
+  color: var(--text-color);
+}
+
+.research-status {
+  flex: 1;
+  margin: 0;
+}
+
+:host([step="error"]) .research-status {
+  color: var(--text-color-error);
+}
+
+.answers-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xxsmall);
+  margin: 0;
+  padding: var(--space-medium) var(--space-large);
+  border-radius: var(--border-radius-large);
+  background-color: var(--background-color-canvas);
+  color: var(--text-color);
+
+  dt {
+    color: var(--text-color-deemphasized);
+    font-size: var(--font-size-small);
+
+    &:not(:first-child) {
+      margin-block-start: var(--space-medium);
+    }
+  }
+
+  dd {
+    margin: 0;
+  }
+
+  @media (prefers-contrast) {
+    border: var(--border-width) solid currentColor;
+  }
+}
+
+.research-started {
+  margin-block: var(--space-medium) 0;
+
+  a {
+    color: var(--link-color);
+
+    &:hover {
+      color: var(--link-color-hover);
+    }
+
+    &:hover:active {
+      color: var(--link-color-active);
+      text-decoration: none;
+    }
+
+    &:focus-visible {
+      outline: var(--focus-outline);
+      outline-offset: var(--link-focus-outline-offset);
+      border-radius: var(--border-radius-xsmall);
+    }
+  }
+}

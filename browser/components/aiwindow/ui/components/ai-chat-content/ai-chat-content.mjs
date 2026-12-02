@@ -22,6 +22,8 @@ import "chrome://browser/content/aiwindow/components/website-chip-container.mjs"
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/ai-website-confirmation.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
+import "chrome://browser/content/aiwindow/components/ai-research-card.mjs";
+// eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/ai-chat-message.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/ai-action-confirmation.mjs";
@@ -63,6 +65,7 @@ const UI_TYPES = {
   ACTION_LOG: "action-log",
   RETRY_COMPONENT: "retry-component",
   AGENT_MONITOR: "agent-monitor-item",
+  RESEARCH: "research-card",
 };
 /**
  * UI update types for communicating user interactions with tool UIs back to the actor.
@@ -85,6 +88,11 @@ const UI_UPDATE_TYPES = {
   PAUSE_WATCH: "pause-watch",
   CHECK_WATCH: "check-watch",
   SAVE_WATCH_DRAFT: "save-watch-draft",
+  RESEARCH_CONFIRM_TABS: "research-confirm-tabs",
+  RESEARCH_ANSWER: "research-answer",
+  RESEARCH_CLOSE: "research-close",
+  RESEARCH_RETRY: "research-retry",
+  RESEARCH_OPEN_TASKS: "research-open-tasks",
 };
 
 const CONFIRMATION_UI_TYPES = [
@@ -192,6 +200,7 @@ export class AIChatContent extends MozLitElement {
       [UI_TYPES.CANCELLED_COMPONENT]: () => this.#renderCancelledComponent(),
       [UI_TYPES.RETRY_COMPONENT]: msg => this.#renderRetryComponent(msg),
       [UI_TYPES.AGENT_MONITOR]: msg => this.#renderAgentMonitorComponent(msg),
+      [UI_TYPES.RESEARCH]: msg => this.#renderResearchCard(msg),
     };
 
     /**
@@ -1651,6 +1660,41 @@ export class AIChatContent extends MozLitElement {
           UI_UPDATE_TYPES.CHECK_WATCH
         )}
     ></agent-monitor-item>`;
+  }
+
+  #renderResearchCard(msg) {
+    const { messageId, toolUIData, isRestored } = msg;
+    if (isRestored) {
+      return html`<p
+        class="research-closed"
+        data-l10n-id="smartwindow-research-closed"
+      ></p>`;
+    }
+    const { toolCallId, properties } = toolUIData;
+    const dispatch = (updateType, event) =>
+      this.#dispatchToolUIUpdate({
+        messageId,
+        toolCallId,
+        updateType,
+        updateData: event.detail,
+      });
+    return html`<ai-research-card
+      .step=${properties.step}
+      .tabs=${properties.tabs}
+      .questions=${properties.questions}
+      .currentIndex=${properties.currentIndex}
+      .answers=${properties.answers}
+      @ai-research-card:confirm-tabs=${event =>
+        dispatch(UI_UPDATE_TYPES.RESEARCH_CONFIRM_TABS, event)}
+      @ai-research-card:answer=${event =>
+        dispatch(UI_UPDATE_TYPES.RESEARCH_ANSWER, event)}
+      @ai-research-card:close=${event =>
+        dispatch(UI_UPDATE_TYPES.RESEARCH_CLOSE, event)}
+      @ai-research-card:retry=${event =>
+        dispatch(UI_UPDATE_TYPES.RESEARCH_RETRY, event)}
+      @ai-research-card:open-tasks=${event =>
+        dispatch(UI_UPDATE_TYPES.RESEARCH_OPEN_TASKS, event)}
+    ></ai-research-card>`;
   }
 
   #handleTabGroupActionSubmit = (event, messageId, toolCallId, updateType) => {

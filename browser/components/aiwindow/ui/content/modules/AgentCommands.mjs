@@ -16,7 +16,7 @@
  */
 export const AGENT_COMMANDS = Object.freeze({
   WATCH: "watch",
-  RESEARCH: "research", //not in use
+  RESEARCH: "research",
   SCHEDULE: "schedule", //not in use
 });
 
@@ -42,6 +42,18 @@ export const AGENT_COMMAND_ITEMS = new Map([
       l10nId: "smartbar-command-watch-label",
       descriptionL10nId: "smartbar-command-watch-description",
       icon: "chrome://browser/content/aiwindow/assets/agent-watch.svg",
+    },
+  ],
+  [
+    AGENT_COMMANDS.RESEARCH,
+    {
+      l10nId: "smartbar-command-research-label",
+      descriptionL10nId: "smartbar-command-research-description",
+      icon: "chrome://global/skin/icons/search-glass.svg",
+      // Also loaded where ChromeUtils doesn't exist, so the pref is read when
+      // a chrome caller asks rather than through a lazy getter.
+      isAvailable: () =>
+        Services.prefs.getBoolPref("browser.smartwindow.research.enabled"),
     },
   ],
 ]);

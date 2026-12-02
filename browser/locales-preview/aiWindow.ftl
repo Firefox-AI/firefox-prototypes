@@ -429,6 +429,9 @@ smartbar-command-tasks-header = Tasks
 # The /watch command creates a task that watches a page for changes.
 smartbar-command-watch-label = /watch
 smartbar-command-watch-description = Get notified when pages change
+# The /research command starts a report built from the user's tabs.
+smartbar-command-research-label = /research
+smartbar-command-research-description = Get a report built from your tabs
 # Footer note shown at the bottom of the command palette, hinting that more
 # task command types will be added later.
 smartbar-command-coming-soon = More types of tasks are coming soon
@@ -671,6 +674,45 @@ smartwindow-digest-form-save =
     .label = Save changes
 smartwindow-digest-form-error-description = Enter what you want this digest to cover.
 smartwindow-digest-form-error-url = Enter a valid website address.
+
+## Research setup in chat
+## Shown in the chat after /research, while the user picks tabs and answers
+## questions before the report starts.
+
+smartwindow-research-setup = Before I start, I’ll read the open tabs in this window to build your report. Uncheck any you’d rather leave out.
+smartwindow-research-setup-one-tab = Before I start, I’ll read this tab to build your report. Uncheck it if you’d rather I didn’t.
+smartwindow-research-use-tabs-none = Use tabs
+# Variables:
+#   $count (Number) - How many tabs are selected.
+smartwindow-research-use-tabs =
+    { $count ->
+        [one] Use this tab
+       *[other] Use these { $count } tabs
+    }
+smartwindow-research-card-loading = Getting your questions ready…
+smartwindow-research-card-starting = Starting your report…
+# Shown above the clarifying questions, and kept once the report starts.
+smartwindow-research-two-things = Two quick things first.
+smartwindow-research-card-error = Something went wrong while getting your research ready.
+smartwindow-research-card-retry =
+    .label = Try again
+smartwindow-research-card-close =
+    .title = Close research
+# A step in the chat, like the steps the assistant shows when it uses a tool,
+# that says the report has started.
+smartwindow-research-started-log = Started working on report
+# Shown once the report starts. The <a data-l10n-name="tasks"> element links to
+# the tasks page. Its text is the page address; keep it and the element (with
+# its name) unchanged.
+smartwindow-research-started = This chat can’t change the report once it starts. To check progress or cancel it, go to <a data-l10n-name="tasks">about:smartwindowtasks</a>.
+# Shown after /research when the window has no web pages open.
+smartwindow-research-no-tabs = Research is built from your open pages for now. Open the pages you want me to use, then try /research again.
+smartwindow-research-closed = Okay, I won’t start the report. You can ask for it again any time.
+# The <a data-l10n-name="tasks"> element links to the tasks page. Its text is
+# the page address; keep it and the element (with its name) unchanged.
+# Variables:
+#   $count (Number) - The most active tasks allowed at once.
+smartwindow-research-limit-reached = You’ve reached the limit of { $count } active tasks. To start new research, go to <a data-l10n-name="tasks">about:smartwindowtasks</a> and stop or delete one you no longer need.
 
 ## Research progress
 ## The step a running research report is on. Research turns a question into a

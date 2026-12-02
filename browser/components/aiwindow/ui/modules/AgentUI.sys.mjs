@@ -37,6 +37,8 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/models/agents/MonitorAgent.sys.mjs",
   MonitorUIUtils:
     "moz-src:///browser/components/aiwindow/ui/modules/MonitorUIUtils.sys.mjs",
+  ResearchUI:
+    "moz-src:///browser/components/aiwindow/ui/modules/ResearchUI.sys.mjs",
   IntervalSchedule:
     "moz-src:///browser/components/aiwindow/models/agents/Schedule.sys.mjs",
   DailySchedule:
@@ -184,6 +186,10 @@ export class AgentUI {
    */
   static #COMMAND_HANDLERS = {
     [AGENT_COMMANDS.WATCH]: this.#handleMonitorCommand.bind(this),
+    [AGENT_COMMANDS.RESEARCH]: context =>
+      lazy.ResearchUI.handleCommand(context).catch(error =>
+        lazy.console.error("AgentUI: /research failed", error)
+      ),
   };
 
   /**

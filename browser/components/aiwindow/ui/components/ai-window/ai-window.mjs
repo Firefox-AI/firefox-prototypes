@@ -87,6 +87,8 @@ const lazy = XPCOMUtils.declareLazy({
   ToolUITelemetry:
     "moz-src:///browser/components/aiwindow/ui/modules/ToolUITelemetry.sys.mjs",
   AgentUI: "moz-src:///browser/components/aiwindow/ui/modules/AgentUI.sys.mjs",
+  ResearchUI:
+    "moz-src:///browser/components/aiwindow/ui/modules/ResearchUI.sys.mjs",
   ACTION_LOG_UI_TYPE:
     "moz-src:///browser/components/aiwindow/ui/modules/ToolActionLog.sys.mjs",
   getActionLogConfigForTool:
@@ -2084,6 +2086,7 @@ export class AIWindow extends MozLitElement {
     );
 
     if (action === ACTION.CHAT) {
+      lazy.ResearchUI.closeOpenSetup(this.#conversation);
       if (
         lazy.AgentUI.tryHandleCommand({
           command,
@@ -2358,6 +2361,7 @@ export class AIWindow extends MozLitElement {
       return;
     }
 
+    lazy.ResearchUI.closeOpenSetup(this.#conversation);
     // Auto-cancel any active website confirmation when starting a new prompt
     lazy.ToolUI.autoCancelActiveConfirmation(
       this.#conversation,
@@ -3924,6 +3928,15 @@ export class AIWindow extends MozLitElement {
   }
 
   async handleToolUIUpdate(data) {
+    if (lazy.ResearchUI.isResearchUpdate(data)) {
+      await lazy.ResearchUI.handleUpdate(
+        data,
+        this.#conversation,
+        this.#topChromeWindow
+      );
+      return;
+    }
+
     if (lazy.AgentUI.isAgentUpdate(data)) {
       await lazy.AgentUI.handleUpdate(
         data,

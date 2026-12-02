@@ -945,6 +945,14 @@ class ChatStore extends SQLiteStoreBase {
         ) {
           message.isRestored = true;
         }
+        // A research setup lists the tabs open when it began, so one left
+        // unfinished closes rather than starting from tabs that may be gone.
+        if (
+          message.toolUIData?.uiType === "research-card" &&
+          message.toolUIData.properties.step !== "started"
+        ) {
+          message.isRestored = true;
+        }
         (byConv[message.convId] ??= []).push(message);
       }
     });

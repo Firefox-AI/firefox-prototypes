@@ -123,3 +123,119 @@ async function deleteAllResearch() {
     await ResearchAgent.deleteResearch(run.id);
   }
 }
+
+/**
+ * @param {object} chat - Result of openResearchWindow
+ * @returns {object} The sidebar's ChatConversation.
+ */
+function getConversation(chat) {
+  return chat.sidebarBrowser.contentDocument.querySelector("ai-window")
+    .conversation;
+}
+
+/**
+ * Types a message or command in the sidebar's smartbar and sends it.
+ *
+ * @param {object} chat - Result of openResearchWindow
+ * @param {string} text - What to send, e.g. "/research camping gear"
+ */
+async function sendInSidebar(chat, text) {
+  await typeInSmartbar(chat.sidebarBrowser, text);
+  await submitSmartbar(chat.sidebarBrowser);
+}
+
+/**
+ * Waits for the research card to show a step.
+ *
+ * @param {object} chat - Result of openResearchWindow
+ * @param {string} step - One of the card's steps, e.g. "tabs"
+ */
+async function waitForResearchStep(chat, step) {
+  await SpecialPowers.spawn(chat.aichatBrowser, [step], async expected => {
+    await ContentTaskUtils.waitForCondition(
+      () =>
+        content.document
+          .querySelector("ai-chat-content")
+          ?.shadowRoot?.querySelector(`ai-research-card[step="${expected}"]`),
+      `Waiting for the research card to show ${expected}`
+    );
+  });
+}
+
+/**
+ * Waits for the conversation to have a message with a Fluent id.
+ *
+ * @param {object} chat - Result of openResearchWindow
+ * @param {string} l10nId
+ * @returns {Promise<object>} The message.
+ */
+function waitForL10nMessage(chat, l10nId) {
+  return TestUtils.waitForCondition(
+    () =>
+      getConversation(chat)?.messages.find(m => m.content?.l10nId === l10nId),
+    `Waiting for a ${l10nId} message`
+  );
+}
+
+/**
+ * Clicks the confirm button on the card's tab step.
+ *
+ * @param {object} chat - Result of openResearchWindow
+ */
+async function confirmResearchTabs(chat) {
+  await SpecialPowers.spawn(chat.aichatBrowser, [], async () => {
+    const card = content.document
+      .querySelector("ai-chat-content")
+      .shadowRoot.querySelector("ai-research-card");
+    const confirmation = card.shadowRoot.querySelector(
+      "ai-website-confirmation"
+    );
+    await confirmation.updateComplete;
+    confirmation.shadowRoot.querySelector('moz-button[type="primary"]').click();
+  });
+}
+
+/**
+ * Picks an option on the question the card shows.
+ *
+ * @param {object} chat - Result of openResearchWindow
+ * @param {number} questionIndex - The question expected to be showing.
+ * @param {number} [optionIndex]
+ */
+async function answerResearchQuestion(chat, questionIndex, optionIndex = 0) {
+  await SpecialPowers.spawn(
+    chat.aichatBrowser,
+    [questionIndex, optionIndex],
+    async (index, option) => {
+      const card = content.document
+        .querySelector("ai-chat-content")
+        .shadowRoot.querySelector("ai-research-card");
+      const question = card.shadowRoot.querySelector("ai-clarifying-question");
+      await ContentTaskUtils.waitForCondition(
+        () => question.wrappedJSObject.currentIndex === index,
+        `Waiting for question ${index + 1}`
+      );
+      await question.updateComplete;
+      question.shadowRoot.querySelectorAll("button.option")[option].click();
+    }
+  );
+}
+
+/**
+ * Runs `/research camping gear` from the sidebar through to the started
+ * step, picking the first option of each question.
+ *
+ * @param {object} chat - Result of openResearchWindow
+ * @returns {Promise<object>} The run it started.
+ */
+async function startResearchFromChat(chat) {
+  await sendInSidebar(chat, "/research camping gear");
+  await waitForResearchStep(chat, "tabs");
+  await confirmResearchTabs(chat);
+  await waitForResearchStep(chat, "questions");
+  await answerResearchQuestion(chat, 0);
+  await answerResearchQuestion(chat, 1);
+  await waitForResearchStep(chat, "started");
+  const [run] = await ResearchAgent.listRuns();
+  return run;
+}
