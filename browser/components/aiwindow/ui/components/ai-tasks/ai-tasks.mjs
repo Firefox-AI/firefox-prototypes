@@ -2,7 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { html, nothing } from "chrome://global/content/vendor/lit.all.mjs";
+import {
+  html,
+  nothing,
+  repeat,
+} from "chrome://global/content/vendor/lit.all.mjs";
 import { MozLitElement } from "chrome://global/content/lit-utils.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://global/content/elements/moz-button.mjs";
@@ -10,6 +14,10 @@ import "chrome://global/content/elements/moz-button.mjs";
 import "chrome://browser/content/aiwindow/components/agent-monitor-item.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/monitors-display.mjs";
+// eslint-disable-next-line import-x/no-unassigned-import
+import "chrome://browser/content/aiwindow/components/research-task-item.mjs";
+// eslint-disable-next-line import-x/no-unassigned-import
+import "chrome://browser/content/aiwindow/components/ai-tasks-group.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/monitor-icon.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
@@ -42,7 +50,21 @@ const MONITOR_ACTIONS = {
   REQUEST_RUN_MONITOR: "RequestRunMonitor",
   REQUEST_PAUSE_MONITOR: "RequestPauseMonitor",
   REQUEST_OPEN_URL: "RequestOpenUrl",
+  REQUEST_LIST_RESEARCH: "RequestListResearch",
+  REQUEST_STOP_RESEARCH: "RequestStopResearch",
+  REQUEST_RETRY_RESEARCH: "RequestRetryResearch",
+  REQUEST_DELETE_RESEARCH: "RequestDeleteResearch",
+  REQUEST_OPEN_RESEARCH_REPORT: "RequestOpenResearchReport",
+  REQUEST_OPEN_RESEARCH_CHAT: "RequestOpenResearchChat",
 };
+
+const RESEARCH_EVENT_ACTIONS = Object.freeze({
+  "research-task-item:stop": MONITOR_ACTIONS.REQUEST_STOP_RESEARCH,
+  "research-task-item:retry": MONITOR_ACTIONS.REQUEST_RETRY_RESEARCH,
+  "research-task-item:delete": MONITOR_ACTIONS.REQUEST_DELETE_RESEARCH,
+  "research-task-item:open": MONITOR_ACTIONS.REQUEST_OPEN_RESEARCH_REPORT,
+  "research-task-item:open-chat": MONITOR_ACTIONS.REQUEST_OPEN_RESEARCH_CHAT,
+});
 
 const WEEKDAYS = [
   { value: 0, ftlId: "ai-tasks-alert-weekday-sunday" },
@@ -62,11 +84,13 @@ const WEEKDAYS = [
  * card's bubbling events into actor requests and reloads the list.
  *
  * @property {Array} monitors - Monitors loaded from the MonitorAgent
+ * @property {Array} research - Research reports loaded from the ResearchAgent
  * @property {boolean} dialogOpen - Whether the create dialog is open
  */
 export class AITasks extends MozLitElement {
   static properties = {
     monitors: { type: Array },
+    research: { type: Array },
     dialogOpen: { type: Boolean, state: true },
   };
 
@@ -75,8 +99,48 @@ export class AITasks extends MozLitElement {
     // Use default constants initially, will be updated from actor
     this._constants = { ...DEFAULT_CONSTANTS };
     this.monitors = [];
+    this.research = [];
     this.dialogOpen = false;
   }
+
+  #handleResearchChanged = () => {
+    this.loadResearch();
+  };
+
+  // Reports that ended while the page was in the background count as seen
+  // once it is shown, which the next list does.
+  #handleVisibilityChange = () => {
+    if (document.visibilityState === "visible") {
+      this.loadResearch();
+    }
+  };
+
+  #handleResearchAction = async event => {
+    const { id } = event.detail;
+    const index = [
+      ...this.shadowRoot.querySelectorAll("research-task-item"),
+    ].findIndex(item => item.run.id === id);
+    let result;
+    try {
+      result = await this.#dispatchMonitorAction(
+        RESEARCH_EVENT_ACTIONS[event.type],
+        { id }
+      );
+    } catch (error) {
+      console.error("Research action failed:", event.type, error);
+      return;
+    }
+    if (!result.success) {
+      console.error("Research action failed:", event.type);
+    }
+    if (result.deleted) {
+      await this.loadResearch();
+      await this.updateComplete;
+      // The card that had focus is gone, so focus moves to its neighbour.
+      const items = this.shadowRoot.querySelectorAll("research-task-item");
+      items[Math.min(index, items.length - 1)]?.focusToggle();
+    }
+  };
 
   // ===== Lifecycle Methods =====
 
@@ -90,6 +154,15 @@ export class AITasks extends MozLitElement {
     this.loadMonitors().catch(error => {
       console.warn("Failed to load monitors (expected in tests):", error);
     });
+    this.loadResearch();
+    window.addEventListener(
+      "SmartWindowTasks:ResearchChanged",
+      this.#handleResearchChanged
+    );
+    document.addEventListener("visibilitychange", this.#handleVisibilityChange);
+    for (const type of Object.keys(RESEARCH_EVENT_ACTIONS)) {
+      this.addEventListener(type, this.#handleResearchAction);
+    }
 
     // Bind event handlers for agent-monitor-item events
     this.boundHandleMonitorDelete = this.handleMonitorDelete.bind(this);
@@ -201,6 +274,18 @@ export class AITasks extends MozLitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+
+    window.removeEventListener(
+      "SmartWindowTasks:ResearchChanged",
+      this.#handleResearchChanged
+    );
+    document.removeEventListener(
+      "visibilitychange",
+      this.#handleVisibilityChange
+    );
+    for (const type of Object.keys(RESEARCH_EVENT_ACTIONS)) {
+      this.removeEventListener(type, this.#handleResearchAction);
+    }
 
     window.removeEventListener(
       "SmartWindowTasks:BlockedStateChanged",
@@ -510,6 +595,63 @@ export class AITasks extends MozLitElement {
     }
   }
 
+  /**
+   * Loads research reports from the ResearchAgent.
+   */
+  async loadResearch() {
+    // A request in flight would also answer another one sent now, so ask
+    // again once it lands rather than in parallel.
+    if (this.#researchLoad) {
+      this.#researchStale = true;
+      return this.#researchLoad;
+    }
+    this.#researchLoad = (async () => {
+      do {
+        this.#researchStale = false;
+        try {
+          const result = await this.#dispatchMonitorAction(
+            MONITOR_ACTIONS.REQUEST_LIST_RESEARCH
+          );
+          if (result.success) {
+            this.research = result.runs;
+          }
+        } catch (error) {
+          console.warn("Failed to load research:", error);
+        }
+      } while (this.#researchStale);
+      this.#researchLoad = null;
+    })();
+    return this.#researchLoad;
+  }
+
+  #researchLoad = null;
+  #researchStale = false;
+
+  /**
+   * Research reports in one group, running ones first, each newest first.
+   */
+  #researchTemplate() {
+    if (!this.research.length) {
+      return nothing;
+    }
+    const runs = [
+      ...this.research.filter(run => run.status === "running"),
+      ...this.research.filter(run => run.status !== "running"),
+    ];
+    return html`<ai-tasks-group
+      class="research-group"
+      .headingL10nId=${"ai-tasks-group-research"}
+      .countL10nId=${"ai-tasks-group-count"}
+      .countL10nArgs=${{ count: runs.length }}
+    >
+      ${repeat(
+        runs,
+        run => run.id,
+        run => html`<research-task-item .run=${run}></research-task-item>`
+      )}
+    </ai-tasks-group>`;
+  }
+
   render() {
     return html`
       <link
@@ -568,6 +710,7 @@ export class AITasks extends MozLitElement {
                   @click=${() => this.openDialog()}
                 ></moz-button>
               </div>
+              ${this.#researchTemplate()}
               <!-- Monitors display component -->
 
               <monitors-display

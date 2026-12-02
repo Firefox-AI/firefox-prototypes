@@ -758,6 +758,81 @@ research-status-bar-open-new-tab =
 research-status-bar-retry =
     .label = Try again
 
+## Research status
+## A research report's status under its title.
+
+research-status-failed = Couldn’t finish
+research-status-stopped = Cancelled
+
+## Research on the Tasks page
+
+ai-tasks-group-research = Research
+research-task-item-report-ready = Report ready
+# Heading over the question the research answers.
+research-task-item-question = Question
+# Heading over the steps a running report has gone through.
+research-task-item-progress = Progress
+# Heading over how an ended report went.
+research-task-item-history = History
+# The step a running report is on.
+research-task-item-step-now = Now
+# A step the report has finished.
+# Variables:
+#   $date (Date) - When the step started.
+research-task-item-step-done = Done · { DATETIME($date, timeStyle: "short") }
+# When an entry in an ended report's history happened.
+# Variables:
+#   $date (Date) - When it happened.
+research-task-item-history-time = { DATETIME($date, month: "short", day: "numeric", hour: "numeric", minute: "numeric") }
+# Variables:
+#   $count (Number) - How many pages the research read.
+research-task-item-history-ready =
+    { $count ->
+        [one] Report ready · { $count } page read
+       *[other] Report ready · { $count } pages read
+    }
+# Variables:
+#   $count (Number) - How many pages the research read before it was cancelled.
+research-task-item-history-stopped =
+    { $count ->
+        [one] Cancelled. { $count } page read
+       *[other] Cancelled. { $count } pages read
+    }
+# Variables:
+#   $count (Number) - How many pages the research read before it failed.
+research-task-item-history-failed =
+    { $count ->
+        [one] Couldn’t finish. { $count } page read
+       *[other] Couldn’t finish. { $count } pages read
+    }
+# The <a data-l10n-name="chat"> element reopens the chat the report was
+# started from.
+research-task-item-history-started = Started from <a data-l10n-name="chat">chat</a>
+# Shows or hides the report's question, progress and actions.
+# Variables:
+#   $topic (String) - What is being researched.
+research-task-item-toggle =
+    .title = Details
+    .aria-label = Details for { $topic }
+# Variables:
+#   $topic (String) - What is being researched.
+research-task-item-more =
+    .title = More options
+    .aria-label = More options for { $topic }
+research-task-item-delete-menu = Delete
+research-task-item-stop =
+    .label = Stop
+research-task-item-open =
+    .label = Open report
+research-task-item-retry =
+    .label = Run again
+ai-tasks-research-stop-confirmation-title = Stop this research?
+ai-tasks-research-stop-confirmation-message = The report won’t be finished. You can try again later.
+ai-tasks-research-stop-confirm-button = Stop
+ai-tasks-research-delete-confirmation-title = Delete this report?
+ai-tasks-research-delete-confirmation-message = The report page goes with it. Your monitors are not affected.
+ai-tasks-research-delete-confirm-button = Delete
+
 ## Research placeholder questions
 ## Clarifying questions that stand in for the ones the research model will
 ## write, until it is connected.

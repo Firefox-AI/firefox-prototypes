@@ -212,6 +212,48 @@ export function formatChatHistoryForSuggestion(conversation) {
  */
 export const MonitorUIUtils = {
   /**
+   * Asks before a destructive task action, with Cancel as the default.
+   *
+   * @param {BrowsingContext} browsingContext - The browsing context for the prompt
+   * @param {string} titleId - Fluent id of the prompt's title.
+   * @param {string} messageId - Fluent id of the prompt's message.
+   * @param {string} buttonId - Fluent id of the button that confirms.
+   * @returns {Promise<boolean>} Whether the user confirmed.
+   */
+  async confirmDestructiveAction(
+    browsingContext,
+    titleId,
+    messageId,
+    buttonId
+  ) {
+    const [title, message, button] = await localization.formatValues([
+      { id: titleId },
+      { id: messageId },
+      { id: buttonId },
+    ]);
+    const flags =
+      (Ci.nsIPromptService.BUTTON_TITLE_IS_STRING *
+        Ci.nsIPromptService.BUTTON_POS_0) |
+      (Ci.nsIPromptService.BUTTON_TITLE_CANCEL *
+        Ci.nsIPromptService.BUTTON_POS_1) |
+      Ci.nsIPromptService.BUTTON_POS_1_DEFAULT;
+    const result = await Services.prompt.asyncConfirmEx(
+      browsingContext,
+      Ci.nsIPrompt.MODAL_TYPE_INTERNAL_WINDOW,
+      title,
+      message,
+      flags,
+      button,
+      null,
+      null,
+      null,
+      false,
+      { useTitle: true }
+    );
+    return result.get("buttonNumClicked") === 0;
+  },
+
+  /**
    * Show a confirmation prompt before deleting a monitor and delete if confirmed.
    *
    * @param {BrowsingContext} browsingContext - The browsing context for the prompt
@@ -225,42 +267,14 @@ export const MonitorUIUtils = {
     skipConfirmation = false
   ) {
     try {
-      let confirmed = skipConfirmation;
-
-      if (!skipConfirmation) {
-        // Localize the prompt strings
-        const [title, message, deleteButton] = await localization.formatValues([
-          { id: "ai-tasks-alert-delete-confirmation-title" },
-          { id: "ai-tasks-alert-delete-confirmation-message" },
-          { id: "ai-tasks-alert-delete-confirm-button" },
-        ]);
-
-        // Set up the button flags for the prompt
-        const flags =
-          (Ci.nsIPromptService.BUTTON_TITLE_IS_STRING *
-            Ci.nsIPromptService.BUTTON_POS_0) |
-          (Ci.nsIPromptService.BUTTON_TITLE_CANCEL *
-            Ci.nsIPromptService.BUTTON_POS_1) |
-          Ci.nsIPromptService.BUTTON_POS_1_DEFAULT;
-
-        // Show the confirmation prompt
-        const result = await Services.prompt.asyncConfirmEx(
+      const confirmed =
+        skipConfirmation ||
+        (await this.confirmDestructiveAction(
           browsingContext,
-          Ci.nsIPrompt.MODAL_TYPE_INTERNAL_WINDOW,
-          title,
-          message,
-          flags,
-          deleteButton,
-          null,
-          null,
-          null,
-          false,
-          { useTitle: true }
-        );
-
-        // Check if user clicked Delete (button 0)
-        confirmed = result.get("buttonNumClicked") === 0;
-      }
+          "ai-tasks-alert-delete-confirmation-title",
+          "ai-tasks-alert-delete-confirmation-message",
+          "ai-tasks-alert-delete-confirm-button"
+        ));
 
       if (!confirmed) {
         return {

@@ -5,12 +5,24 @@
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
 const lazy = XPCOMUtils.declareLazy({
+  AIWindowUI:
+    "moz-src:///browser/components/aiwindow/ui/modules/AIWindowUI.sys.mjs",
+  ChatStore:
+    "moz-src:///browser/components/aiwindow/ui/modules/ChatStore.sys.mjs",
   MonitorAgent:
     "moz-src:///browser/components/aiwindow/models/agents/MonitorAgent.sys.mjs",
   MONITOR_BLOCKED_STATE_CHANGED_TOPIC:
     "moz-src:///browser/components/aiwindow/models/agents/Monitor.sys.mjs",
   MonitorUIUtils:
     "moz-src:///browser/components/aiwindow/ui/modules/MonitorUIUtils.sys.mjs",
+  RESEARCH_CHANGED_TOPIC:
+    "moz-src:///browser/components/aiwindow/models/agents/ResearchAgent.sys.mjs",
+  RESEARCH_STATUS:
+    "moz-src:///browser/components/aiwindow/models/agents/ResearchAgent.sys.mjs",
+  ResearchAgent:
+    "moz-src:///browser/components/aiwindow/models/agents/ResearchAgent.sys.mjs",
+  URILoadingHelper: "resource:///modules/URILoadingHelper.sys.mjs",
+  researchEnabled: { pref: "browser.smartwindow.research.enabled" },
   TOTAL_NUM_MONITORS:
     "moz-src:///browser/components/aiwindow/models/agents/Monitor.sys.mjs",
   TOTAL_NUM_URLS_IN_MONITOR:
@@ -32,11 +44,27 @@ export class SmartWindowTasksParent extends JSWindowActorParent {
     ["SmartWindowTasks:PauseMonitor", this.#handlePauseMonitor.bind(this)],
     ["SmartWindowTasks:GetConstants", this.#handleGetConstants.bind(this)],
     ["SmartWindowTasks:OpenUrl", this.#handleOpenUrl.bind(this)],
+    ["SmartWindowTasks:ListResearch", this.#handleListResearch.bind(this)],
+    ["SmartWindowTasks:StopResearch", this.#handleStopResearch.bind(this)],
+    ["SmartWindowTasks:RetryResearch", this.#handleRetryResearch.bind(this)],
+    ["SmartWindowTasks:DeleteResearch", this.#handleDeleteResearch.bind(this)],
+    [
+      "SmartWindowTasks:OpenResearchReport",
+      this.#handleOpenResearchReport.bind(this),
+    ],
+    [
+      "SmartWindowTasks:OpenResearchChat",
+      this.#handleOpenResearchChat.bind(this),
+    ],
   ]);
 
   #observer = {
-    observe: () => {
-      this.sendAsyncMessage("SmartWindowTasks:BlockedStateChanged");
+    observe: (_subject, topic) => {
+      this.sendAsyncMessage(
+        topic === lazy.RESEARCH_CHANGED_TOPIC
+          ? "SmartWindowTasks:ResearchChanged"
+          : "SmartWindowTasks:BlockedStateChanged"
+      );
     },
   };
 
@@ -45,6 +73,7 @@ export class SmartWindowTasksParent extends JSWindowActorParent {
       this.#observer,
       lazy.MONITOR_BLOCKED_STATE_CHANGED_TOPIC
     );
+    Services.obs.addObserver(this.#observer, lazy.RESEARCH_CHANGED_TOPIC);
   }
 
   didDestroy() {
@@ -52,6 +81,7 @@ export class SmartWindowTasksParent extends JSWindowActorParent {
       this.#observer,
       lazy.MONITOR_BLOCKED_STATE_CHANGED_TOPIC
     );
+    Services.obs.removeObserver(this.#observer, lazy.RESEARCH_CHANGED_TOPIC);
   }
 
   async receiveMessage({ data, name }) {
@@ -140,6 +170,144 @@ export class SmartWindowTasksParent extends JSWindowActorParent {
       this.browsingContext.topChromeWindow,
       data?.url
     );
+  }
+
+  /**
+   * Lists research reports with what the page shows of them. While the page
+   * is in front of the user, the ones that have ended count as seen.
+   *
+   * @returns {Promise<object>}
+   */
+  async #handleListResearch() {
+    if (!lazy.researchEnabled) {
+      return { success: true, runs: [] };
+    }
+    try {
+      const runs = await lazy.ResearchAgent.listRuns();
+      if (this.browsingContext.isActive) {
+        await lazy.ResearchAgent.markSeen(
+          runs
+            .filter(run => run.status !== lazy.RESEARCH_STATUS.RUNNING)
+            .map(run => run.id)
+        );
+      }
+      return {
+        success: true,
+        runs: runs.map(
+          ({
+            id,
+            topic,
+            answers,
+            status,
+            progress,
+            sourceCount,
+            createdAt,
+            finishedAt,
+          }) => ({
+            id,
+            topic,
+            answers,
+            status,
+            progress,
+            sourceCount,
+            createdAt,
+            finishedAt,
+          })
+        ),
+      };
+    } catch (error) {
+      console.error("Failed to list research:", error);
+      return { success: false, error: error.message };
+    }
+  }
+
+  async #handleStopResearch({ id }) {
+    const confirmed = await lazy.MonitorUIUtils.confirmDestructiveAction(
+      this.browsingContext,
+      "ai-tasks-research-stop-confirmation-title",
+      "ai-tasks-research-stop-confirmation-message",
+      "ai-tasks-research-stop-confirm-button"
+    );
+    if (!confirmed) {
+      return { success: true, cancelled: true };
+    }
+    return this.#runResearchAction(id, () =>
+      lazy.ResearchAgent.stopResearch(id)
+    );
+  }
+
+  async #handleRetryResearch({ id }) {
+    return this.#runResearchAction(id, () =>
+      lazy.ResearchAgent.retryResearch(id)
+    );
+  }
+
+  async #handleDeleteResearch({ id }) {
+    const confirmed = await lazy.MonitorUIUtils.confirmDestructiveAction(
+      this.browsingContext,
+      "ai-tasks-research-delete-confirmation-title",
+      "ai-tasks-research-delete-confirmation-message",
+      "ai-tasks-research-delete-confirm-button"
+    );
+    if (!confirmed) {
+      return { success: true, cancelled: true };
+    }
+    const result = await this.#runResearchAction(id, async () => {
+      await lazy.ResearchAgent.deleteResearch(id);
+      return true;
+    });
+    return { ...result, deleted: result.success };
+  }
+
+  async #handleOpenResearchReport({ id }) {
+    return this.#runResearchAction(id, async () => {
+      const reportURL = lazy.ResearchAgent.reportURL(
+        await lazy.ResearchAgent.getRun(id)
+      );
+      if (!reportURL) {
+        return false;
+      }
+      lazy.URILoadingHelper.openTrustedLinkIn(
+        this.browsingContext.topChromeWindow,
+        reportURL,
+        "tab"
+      );
+      return true;
+    });
+  }
+
+  /**
+   * Runs a research action on a report that exists.
+   *
+   * @param {string} id - The report acted on.
+   * @param {() => Promise<boolean>} act - Does it; resolves to whether it
+   *   happened.
+   * @returns {Promise<{success: boolean}>}
+   */
+  async #runResearchAction(id, act) {
+    const run = await lazy.ResearchAgent.getRun(id);
+    return { success: !!run && (await act()) };
+  }
+
+  /**
+   * Reopens the chat a report was started from, in a new tab.
+   *
+   * @param {object} data
+   * @param {string} data.id - The report.
+   * @returns {Promise<object>}
+   */
+  async #handleOpenResearchChat({ id }) {
+    const run = await lazy.ResearchAgent.getRun(id);
+    const conversation =
+      run && (await lazy.ChatStore.findConversationById(run.conversationId));
+    if (!conversation) {
+      return { success: false };
+    }
+    lazy.AIWindowUI.reopenConversationInTab(
+      this.browsingContext.topChromeWindow,
+      conversation
+    );
+    return { success: true };
   }
 
   #handleGetConstants() {

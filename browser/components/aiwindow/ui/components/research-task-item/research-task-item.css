@@ -1,0 +1,126 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+:host {
+  --research-step-dot-size: 8px;
+
+  display: block;
+}
+
+.research-task-item {
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--border-radius-large);
+  background-color: var(--background-color-box);
+  color: var(--text-color);
+  box-shadow: var(--box-shadow-level-1);
+  overflow: clip;
+
+  moz-box-item {
+    --box-border-color: transparent;
+  }
+}
+
+/* The chevron's direction says whether the card is expanded, as in the
+   design, so the toggle keeps its resting look rather than the selected one. */
+.toggle {
+  --button-background-color-ghost-selected: var(--button-background-color-ghost);
+  --button-border-color-ghost-selected: var(--button-border-color-ghost);
+  --button-text-color-ghost-selected: var(--button-text-color-ghost);
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-large);
+  padding: 0 var(--space-large) var(--space-large);
+}
+
+h4 {
+  margin: 0 0 var(--space-xsmall);
+  font-size: var(--font-size-root);
+  font-weight: var(--font-weight-semibold);
+}
+
+p {
+  margin: 0;
+  font-size: var(--font-size-small);
+}
+
+.secondary,
+.meta {
+  color: var(--text-color-deemphasized);
+}
+
+a {
+  color: var(--link-color);
+
+  &:hover {
+    color: var(--link-color-hover);
+  }
+
+  &:hover:active {
+    color: var(--link-color-active);
+    text-decoration: none;
+  }
+
+  &:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: var(--link-focus-outline-offset);
+    border-radius: var(--border-radius-xsmall);
+  }
+}
+
+.timeline {
+  margin: 0;
+  padding-block-start: var(--space-small);
+  padding-inline: 0;
+  list-style: none;
+}
+
+.step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xxsmall);
+  padding-inline-start: var(--space-large);
+  padding-block-end: var(--space-medium);
+  font-size: var(--font-size-small);
+
+  /* The dot, and the rail down to the next step. */
+  /* stylelint-disable stylelint-plugin-mozilla/use-design-tokens -- no size token is as small as the design's 8px dot and 1px rail */
+  &::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-start: var(--space-xxsmall);
+    inline-size: var(--research-step-dot-size);
+    block-size: var(--research-step-dot-size);
+    border-radius: var(--border-radius-circle);
+    background-color: var(--color-accent-primary);
+  }
+
+  &:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: calc((var(--research-step-dot-size) - var(--border-width)) / 2);
+    inset-block: calc(var(--space-xxsmall) + var(--research-step-dot-size) + var(--space-xsmall)) 0;
+    inline-size: var(--border-width);
+    background-color: var(--border-color);
+  }
+  /* stylelint-enable stylelint-plugin-mozilla/use-design-tokens */
+
+  &:last-child {
+    padding-block-end: 0;
+  }
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-small);
+
+  .more {
+    margin-inline-start: auto;
+  }
+}

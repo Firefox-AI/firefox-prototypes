@@ -94,6 +94,8 @@ browser.jar:
   content/browser/aiwindow/components/monitor-status-chip.mjs       (components/monitors-display/monitor-status-chip.mjs)
   content/browser/aiwindow/components/monitors-display.css          (components/monitors-display/monitors-display.css)
   content/browser/aiwindow/components/monitors-display.mjs          (components/monitors-display/monitors-display.mjs)
+  content/browser/aiwindow/components/research-task-item.css        (components/research-task-item/research-task-item.css)
+  content/browser/aiwindow/components/research-task-item.mjs        (components/research-task-item/research-task-item.mjs)
   content/browser/aiwindow/components/research-status-bar.css       (components/research-status-bar/research-status-bar.css)
   content/browser/aiwindow/components/research-status-bar.mjs       (components/research-status-bar/research-status-bar.mjs)
   content/browser/aiwindow/components/smartwindow-chip.css          (components/smartwindow-chip/smartwindow-chip.css)

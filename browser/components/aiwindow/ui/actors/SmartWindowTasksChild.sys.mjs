@@ -15,6 +15,17 @@ export class SmartWindowTasksChild extends JSWindowActorChild {
     "SmartWindowTasks:RequestPauseMonitor",
     "SmartWindowTasks:RequestConstants",
     "SmartWindowTasks:RequestOpenUrl",
+    "SmartWindowTasks:RequestListResearch",
+    "SmartWindowTasks:RequestStopResearch",
+    "SmartWindowTasks:RequestRetryResearch",
+    "SmartWindowTasks:RequestDeleteResearch",
+    "SmartWindowTasks:RequestOpenResearchReport",
+    "SmartWindowTasks:RequestOpenResearchChat",
+  ]);
+
+  static #PUSH_MESSAGES = new Set([
+    "SmartWindowTasks:BlockedStateChanged",
+    "SmartWindowTasks:ResearchChanged",
   ]);
 
   #eventToMessageMap = new Map([
@@ -26,6 +37,21 @@ export class SmartWindowTasksChild extends JSWindowActorChild {
     ["SmartWindowTasks:RequestPauseMonitor", "SmartWindowTasks:PauseMonitor"],
     ["SmartWindowTasks:RequestConstants", "SmartWindowTasks:GetConstants"],
     ["SmartWindowTasks:RequestOpenUrl", "SmartWindowTasks:OpenUrl"],
+    ["SmartWindowTasks:RequestListResearch", "SmartWindowTasks:ListResearch"],
+    ["SmartWindowTasks:RequestStopResearch", "SmartWindowTasks:StopResearch"],
+    ["SmartWindowTasks:RequestRetryResearch", "SmartWindowTasks:RetryResearch"],
+    [
+      "SmartWindowTasks:RequestDeleteResearch",
+      "SmartWindowTasks:DeleteResearch",
+    ],
+    [
+      "SmartWindowTasks:RequestOpenResearchReport",
+      "SmartWindowTasks:OpenResearchReport",
+    ],
+    [
+      "SmartWindowTasks:RequestOpenResearchChat",
+      "SmartWindowTasks:OpenResearchChat",
+    ],
   ]);
 
   /**
@@ -35,7 +61,7 @@ export class SmartWindowTasksChild extends JSWindowActorChild {
    * @param {string} message.name
    */
   receiveMessage({ name }) {
-    if (name === "SmartWindowTasks:BlockedStateChanged") {
+    if (SmartWindowTasksChild.#PUSH_MESSAGES.has(name)) {
       this.contentWindow?.dispatchEvent(
         new this.contentWindow.CustomEvent(name)
       );
