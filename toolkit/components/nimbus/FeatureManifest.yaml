@@ -6548,6 +6548,24 @@ smartWindowAgentWatch:
         button, until the user opens the panel or the rollout ends. Independent
         of the dot that marks a task whose condition was met.
 
+smartWindowResearch:
+  description: >-
+    Controls Smart Window research, which builds a report in the background
+    from the user's tabs. This gates /research, its chat card,
+    status bar and Tasks page entries. Research also needs the agent and its
+    supported regions from smartWindowAgentWatch, and existing Smart Window
+    eligibility checks still apply.
+  owner: ngrato@mozilla.com
+  hasExposure: false
+  variables:
+    enabled:
+      type: boolean
+      setPref:
+        branch: default
+        pref: browser.smartwindow.research.enabled
+      description: >-
+        Enables Smart Window research when true.
+
 autoTabGrouping:
   description: >-
     Tuning and rollout controls for Smart Window Auto Tab Grouping (the

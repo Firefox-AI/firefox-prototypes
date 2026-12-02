@@ -4395,3 +4395,143 @@ smart_window:
     notification_emails: *emails
     expires: never
     extra_keys: *aitab_complete_extra_keys
+
+  research_command:
+    type: event
+    description: |
+      Recorded when the user runs /research in chat, before the research setup
+      card shows.
+    bugs: &research_bugs
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2087568
+    data_reviews: &research_data_reviews
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2087568
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      chat_id: *chat_id
+      has_topic:
+        type: boolean
+        description: >
+          Whether a topic was typed after /research
+
+  research_tabs_confirm:
+    type: event
+    description: |
+      Recorded when the user confirms which tabs research should read.
+    bugs: *research_bugs
+    data_reviews: *research_data_reviews
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      chat_id: *chat_id
+      tabs_offered:
+        type: quantity
+        unit: tabs
+        description: >
+          Number of tabs the card listed
+      tabs_selected:
+        type: quantity
+        unit: tabs
+        description: >
+          Number of tabs the user kept selected
+
+  research_question_answer:
+    type: event
+    description: |
+      Recorded when the user answers or skips a research clarifying question.
+    bugs: *research_bugs
+    data_reviews: *research_data_reviews
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      chat_id: *chat_id
+      question_index:
+        type: quantity
+        unit: index
+        description: >
+          Position of the question, starting at 0
+      answer_type:
+        type: string
+        description: >
+          How it was answered: option, custom or skip
+      recommended:
+        type: boolean
+        description: >
+          Whether the picked option was the recommended one
+
+  research_setup_close:
+    type: event
+    description: |
+      Recorded when a research setup ends without starting a report.
+    bugs: *research_bugs
+    data_reviews: *research_data_reviews
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      chat_id: *chat_id
+      step:
+        type: string
+        description: >
+          The step the card was on: tabs, loading, questions, error,
+          starting, or none when no card was shown
+      reason:
+        type: string
+        description: >
+          Why it ended: close (the card's X), new_message, task_limit, or
+          no_tabs when the window has no web pages to research
+
+  research_start:
+    type: event
+    description: |
+      Recorded when a research report starts from chat.
+    bugs: *research_bugs
+    data_reviews: *research_data_reviews
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      chat_id: *chat_id
+      tabs:
+        type: quantity
+        unit: tabs
+        description: >
+          Number of tabs the report reads
+      answers:
+        type: quantity
+        unit: answers
+        description: >
+          Number of clarifying questions answered rather than skipped
+
+  research_action:
+    type: event
+    description: |
+      Recorded when the user acts on a research report from its status bar,
+      its Tasks page card or the Tasks toolbar panel.
+    bugs: *research_bugs
+    data_reviews: *research_data_reviews
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      surface:
+        type: string
+        description: >
+          Where: status_bar, tasks_page or toolbar_panel
+      action:
+        type: string
+        description: >
+          What: stop, view_progress, open, retry, dismiss or delete
+      status:
+        type: string
+        description: >
+          The report's status when acted on: running, ready, failed or stopped

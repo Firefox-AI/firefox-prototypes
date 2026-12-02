@@ -86,6 +86,10 @@ export class ResearchUI {
    */
   static async handleCommand({ text, conversation, window }) {
     const { prompt: topic, raw } = text;
+    Glean.smartWindow.researchCommand.record({
+      chat_id: conversation.id,
+      has_topic: !!topic,
+    });
     if (raw) {
       const userMessage = conversation.addUserMessage(raw);
       conversation.emit("chat-conversation:message-update", userMessage);
@@ -100,12 +104,22 @@ export class ResearchUI {
         { count: lazy.ResearchAgent.taskLimit },
         { l10nName: "tasks", href: TASKS_PAGE_URL }
       );
+      Glean.smartWindow.researchSetupClose.record({
+        chat_id: conversation.id,
+        step: "none",
+        reason: "task_limit",
+      });
       return;
     }
 
     const tabs = this.#gatherTabs(window);
     if (!tabs.length) {
       conversation.addAssistantWithL10nMessage("smartwindow-research-no-tabs");
+      Glean.smartWindow.researchSetupClose.record({
+        chat_id: conversation.id,
+        step: "none",
+        reason: "no_tabs",
+      });
       return;
     }
     conversation.addAssistantMessage(
@@ -162,7 +176,7 @@ export class ResearchUI {
         if (step !== RESEARCH_STEPS.TABS) {
           return false;
         }
-        this.#confirmTabs(message, updateData?.tokens);
+        this.#confirmTabs(message, conversation, updateData?.tokens);
         await this.#loadQuestions(message, conversation);
         return true;
       case RESEARCH_UPDATE_TYPES.ANSWER:
@@ -181,7 +195,7 @@ export class ResearchUI {
         if (COMMITTED_STEPS.has(step)) {
           return false;
         }
-        this.#close(message, conversation);
+        this.#close(message, conversation, "close");
         return true;
       case RESEARCH_UPDATE_TYPES.OPEN_TASKS:
         if (step !== RESEARCH_STEPS.STARTED || !window) {
@@ -210,7 +224,7 @@ export class ResearchUI {
     if (!message) {
       return false;
     }
-    this.#close(message, conversation);
+    this.#close(message, conversation, "new_message");
     return true;
   }
 
@@ -244,14 +258,21 @@ export class ResearchUI {
    * side listed rather than taken from the content process.
    *
    * @param {object} message
+   * @param {object} conversation
    * @param {string[]} [tokens]
    */
-  static #confirmTabs(message, tokens) {
+  static #confirmTabs(message, conversation, tokens) {
     const chosen = new Set(Array.isArray(tokens) ? tokens : []);
     const { tabs } = message.toolUIData.properties;
-    message.toolUIData.properties.sources = tabs
+    const sources = tabs
       .filter(tab => chosen.has(tab.token))
       .map(({ url, title }) => ({ url, title }));
+    message.toolUIData.properties.sources = sources;
+    Glean.smartWindow.researchTabsConfirm.record({
+      chat_id: conversation.id,
+      tabs_offered: tabs.length,
+      tabs_selected: sources.length,
+    });
   }
 
   /**
@@ -315,6 +336,18 @@ export class ResearchUI {
       String(text ?? "")
         .trim()
         .slice(0, MAX_CUSTOM_ANSWER_LENGTH);
+    let answerType = "skip";
+    if (option) {
+      answerType = "option";
+    } else if (answer) {
+      answerType = "custom";
+    }
+    Glean.smartWindow.researchQuestionAnswer.record({
+      chat_id: conversation.id,
+      question_index: questionIndex,
+      answer_type: answerType,
+      recommended: !!option?.recommended,
+    });
     const properties = {
       answers: [...answers, { question: question.question, answer }],
       currentIndex: currentIndex + 1,
@@ -359,6 +392,11 @@ export class ResearchUI {
       return;
     }
     if (run) {
+      Glean.smartWindow.researchStart.record({
+        chat_id: conversation.id,
+        tabs: sources.length,
+        answers: answers.filter(({ answer }) => answer).length,
+      });
       if (window) {
         lazy.ResearchStatusBars.trackRun(window, run.id);
       }
@@ -376,6 +414,11 @@ export class ResearchUI {
       { count: lazy.ResearchAgent.taskLimit },
       { l10nName: "tasks", href: TASKS_PAGE_URL }
     );
+    Glean.smartWindow.researchSetupClose.record({
+      chat_id: conversation.id,
+      step: message.toolUIData.properties.step,
+      reason: "task_limit",
+    });
     await conversation.updateToolUI(message, null, null);
     this.#persist(conversation);
   }
@@ -404,8 +447,14 @@ export class ResearchUI {
   /**
    * @param {object} message
    * @param {object} conversation
+   * @param {"close"|"new_message"} reason - For telemetry.
    */
-  static #close(message, conversation) {
+  static #close(message, conversation, reason) {
+    Glean.smartWindow.researchSetupClose.record({
+      chat_id: conversation.id,
+      step: message.toolUIData.properties.step,
+      reason,
+    });
     this.#setL10n(message, "smartwindow-research-closed");
     message.content.body =
       "The user closed the research setup, so no report was started.";

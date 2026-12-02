@@ -144,8 +144,18 @@ function getContainer(win) {
     container = doc.createXULElement("vbox");
     container.id = CONTAINER_ID;
     for (const [action, run] of Object.entries(ACTIONS)) {
-      container.addEventListener(`research-status-bar:${action}`, event =>
-        run(win, event.detail.runId)
+      container.addEventListener(
+        `research-status-bar:${action}`,
+        async event => {
+          const { status } = event.target.run;
+          if (await run(win, event.detail.runId)) {
+            Glean.smartWindow.researchAction.record({
+              surface: "status_bar",
+              action: action.replace("-", "_"),
+              status,
+            });
+          }
+        }
       );
     }
     doc.getElementById("nav-bar").after(container);

@@ -301,6 +301,11 @@ export const MonitorPanel = {
       return;
     }
     lazy.URILoadingHelper.openTrustedLinkIn(win, reportURL, "tab");
+    Glean.smartWindow.researchAction.record({
+      surface: "toolbar_panel",
+      action: "open",
+      status: run.status,
+    });
     await lazy.ResearchAgent.markSeen([id]);
   },
 

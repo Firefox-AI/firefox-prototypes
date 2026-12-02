@@ -30,6 +30,11 @@ describe("the research status bar", () => {
 
       await waitForResearchStatus(gRun.id, RESEARCH_STATUS.STOPPED);
       await waitForNoStatusBar(gWin, gRun.id);
+      Assert.deepEqual(
+        recordedExtras(Glean.smartWindow.researchAction),
+        [{ surface: "status_bar", action: "stop", status: "running" }],
+        "The stop is recorded"
+      );
     });
 
     it("should keep the same bar while the page changes", async () => {

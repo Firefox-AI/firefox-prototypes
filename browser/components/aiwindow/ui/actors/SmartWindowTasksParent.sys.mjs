@@ -231,13 +231,13 @@ export class SmartWindowTasksParent extends JSWindowActorParent {
     if (!confirmed) {
       return { success: true, cancelled: true };
     }
-    return this.#runResearchAction(id, () =>
+    return this.#recordResearchAction(id, "stop", () =>
       lazy.ResearchAgent.stopResearch(id)
     );
   }
 
   async #handleRetryResearch({ id }) {
-    return this.#runResearchAction(id, () =>
+    return this.#recordResearchAction(id, "retry", () =>
       lazy.ResearchAgent.retryResearch(id)
     );
   }
@@ -252,7 +252,7 @@ export class SmartWindowTasksParent extends JSWindowActorParent {
     if (!confirmed) {
       return { success: true, cancelled: true };
     }
-    const result = await this.#runResearchAction(id, async () => {
+    const result = await this.#recordResearchAction(id, "delete", async () => {
       await lazy.ResearchAgent.deleteResearch(id);
       return true;
     });
@@ -260,7 +260,7 @@ export class SmartWindowTasksParent extends JSWindowActorParent {
   }
 
   async #handleOpenResearchReport({ id }) {
-    return this.#runResearchAction(id, async () => {
+    return this.#recordResearchAction(id, "open", async () => {
       const reportURL = lazy.ResearchAgent.reportURL(
         await lazy.ResearchAgent.getRun(id)
       );
@@ -277,16 +277,26 @@ export class SmartWindowTasksParent extends JSWindowActorParent {
   }
 
   /**
-   * Runs a research action on a report that exists.
+   * Runs a research action and, if it happened, records it.
    *
    * @param {string} id - The report acted on.
+   * @param {string} action - What the user did, for research_action.
    * @param {() => Promise<boolean>} act - Does it; resolves to whether it
    *   happened.
    * @returns {Promise<{success: boolean}>}
    */
-  async #runResearchAction(id, act) {
+  async #recordResearchAction(id, action, act) {
     const run = await lazy.ResearchAgent.getRun(id);
-    return { success: !!run && (await act()) };
+    const status = run?.status;
+    const success = !!run && (await act());
+    if (success) {
+      Glean.smartWindow.researchAction.record({
+        surface: "tasks_page",
+        action,
+        status,
+      });
+    }
+    return { success };
   }
 
   /**

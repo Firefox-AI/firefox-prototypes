@@ -98,6 +98,32 @@ describe("/research in chat", () => {
         "camping gear",
         "The chat model is told what is being researched"
       );
+      const chat_id = getConversation(gChat).id;
+      Assert.deepEqual(
+        recordedExtras(Glean.smartWindow.researchCommand),
+        [{ chat_id, has_topic: "true" }],
+        "The command is recorded"
+      );
+      Assert.deepEqual(
+        recordedExtras(Glean.smartWindow.researchTabsConfirm),
+        [{ chat_id, tabs_offered: "1", tabs_selected: "1" }],
+        "The tab choice is recorded"
+      );
+      Assert.deepEqual(
+        recordedExtras(Glean.smartWindow.researchQuestionAnswer),
+        [0, 1].map(index => ({
+          chat_id,
+          question_index: String(index),
+          answer_type: "option",
+          recommended: "true",
+        })),
+        "Each answer is recorded"
+      );
+      Assert.deepEqual(
+        recordedExtras(Glean.smartWindow.researchStart),
+        [{ chat_id, tabs: "1", answers: "2" }],
+        "The start is recorded"
+      );
     });
 
     it("should close from the card's X without starting a report", async () => {
@@ -115,6 +141,11 @@ describe("/research in chat", () => {
         [],
         "No report was started"
       );
+      Assert.deepEqual(
+        recordedExtras(Glean.smartWindow.researchSetupClose),
+        [{ chat_id: getConversation(gChat).id, step: "tabs", reason: "close" }],
+        "The close is recorded"
+      );
     });
 
     it("should close when another message is sent", async () => {
@@ -122,6 +153,17 @@ describe("/research in chat", () => {
 
       await waitForL10nMessage(gChat, "smartwindow-research-closed");
       await waitForResearchStep(gChat, "tabs");
+      Assert.deepEqual(
+        recordedExtras(Glean.smartWindow.researchSetupClose),
+        [
+          {
+            chat_id: getConversation(gChat).id,
+            step: "tabs",
+            reason: "new_message",
+          },
+        ],
+        "The close is recorded"
+      );
     });
   });
 
@@ -190,6 +232,17 @@ describe("/research in chat", () => {
         [],
         "No report was started"
       );
+      Assert.deepEqual(
+        recordedExtras(Glean.smartWindow.researchSetupClose),
+        [
+          {
+            chat_id: getConversation(gChat).id,
+            step: "none",
+            reason: "no_tabs",
+          },
+        ],
+        "The close is recorded"
+      );
     });
   });
 
@@ -224,6 +277,11 @@ describe("/research in chat", () => {
         ),
         "No research card is shown"
       );
+      Assert.equal(
+        Glean.smartWindow.researchCommand.testGetValue(),
+        null,
+        "No research command is recorded"
+      );
     });
   });
 
@@ -244,6 +302,17 @@ describe("/research in chat", () => {
         "smartwindow-research-limit-reached"
       );
       Assert.equal(message.toolUIData, null, "No research card is shown");
+      Assert.deepEqual(
+        recordedExtras(Glean.smartWindow.researchSetupClose),
+        [
+          {
+            chat_id: getConversation(gChat).id,
+            step: "none",
+            reason: "task_limit",
+          },
+        ],
+        "The close is recorded"
+      );
     });
   });
 });

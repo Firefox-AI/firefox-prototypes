@@ -64,6 +64,11 @@ describe("research on the Tasks page", () => {
       await clickResearchCardAction(gTab.linkedBrowser, gRun.id, "retry");
 
       await waitForResearchCard(gTab.linkedBrowser, gRun.id, "running");
+      Assert.deepEqual(
+        recordedExtras(Glean.smartWindow.researchAction),
+        [{ surface: "tasks_page", action: "retry", status: "failed" }],
+        "The retry is recorded"
+      );
     });
   });
 

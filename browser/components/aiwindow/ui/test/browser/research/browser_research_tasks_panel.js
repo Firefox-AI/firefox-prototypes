@@ -127,6 +127,11 @@ describe("research in the Tasks toolbar panel", () => {
       row.click();
 
       BrowserTestUtils.removeTab(await opened, { skipSessionStore: true });
+      Assert.deepEqual(
+        recordedExtras(Glean.smartWindow.researchAction),
+        [{ surface: "toolbar_panel", action: "open", status: "ready" }],
+        "The open is recorded"
+      );
     });
   });
 

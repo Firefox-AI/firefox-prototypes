@@ -41,6 +41,7 @@ async function openResearchWindow() {
     },
   };
   setupAITabGenerationMocks(chat);
+  Services.fog.testResetFOG();
   ({ win: chat.win, sidebarBrowser: chat.sidebarBrowser } =
     await openAIWindowWithSidebar(RESEARCH_PAGE));
   chat.aichatBrowser = await getAichatBrowser(chat.sidebarBrowser);
@@ -116,6 +117,14 @@ async function waitForResearchStatus(id, status) {
     return run?.status === status;
   }, `Research run reaches ${status}`);
   return run;
+}
+
+/**
+ * @param {object} metric - A Glean event metric.
+ * @returns {object[]} The extras of each event it recorded.
+ */
+function recordedExtras(metric) {
+  return (metric.testGetValue() ?? []).map(({ extra }) => extra);
 }
 
 async function deleteAllResearch() {
