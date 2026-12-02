@@ -68,6 +68,8 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/models/agents/MonitorAgent.sys.mjs",
   SmartActionsToolbar:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsToolbar.sys.mjs",
+  ResearchStatusBars:
+    "moz-src:///browser/components/aiwindow/ui/modules/ResearchStatusBars.sys.mjs",
   SmartWindowLocation:
     "moz-src:///browser/components/aiwindow/models/SmartWindowLocation.sys.mjs",
   SmartWindowTelemetry:
@@ -107,6 +109,7 @@ export const AIWindow = {
       this._windowStates.set(win, {});
       lazy.AIWindowToolbarButtons.updateWindow(win);
       lazy.SmartActionsToolbar.init(win);
+      lazy.ResearchStatusBars.init(win);
       const windowArgs = win?.arguments?.[1];
       if (
         windowArgs instanceof Ci.nsIPropertyBag2 &&
@@ -799,6 +802,7 @@ export const AIWindow = {
       lazy.AIWindowToolbarButtons.updateWindow(win);
       lazy.AIWindowToolbarButtons.updateGroupTabsButton(win);
       lazy.SmartActionsToolbar.update(win);
+      lazy.ResearchStatusBars.update(win);
       Services.obs.notifyObservers(
         win,
         "ai-window-state-changed",
@@ -882,6 +886,7 @@ export const AIWindow = {
     }
     this._uninitTabStateManager(win);
     lazy.SmartActionsToolbar.uninit(win);
+    lazy.ResearchStatusBars.uninit(win);
     this._windowStates.delete(win);
   },
 

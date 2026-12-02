@@ -721,6 +721,43 @@ smartwindow-research-limit-reached = You’ve reached the limit of { $count } ac
 
 smartwindow-research-progress-reading-tabs = Reading your tabs
 
+## Research status bar
+## A bar at the top of the window for each research report, while it runs and
+## once it ends.
+
+# Variables:
+#   $topic (String) - What is being researched.
+research-status-bar-running =
+    .heading = Researching { $topic }.
+    .message = You can keep chatting.
+# Variables:
+#   $topic (String) - What is being researched.
+research-status-bar-ready =
+    .heading = Your report is ready: { $topic }.
+# Variables:
+#   $topic (String) - What is being researched.
+research-status-bar-ready-partial =
+    .heading = Your report is ready: { $topic }.
+    .message = Some pages couldn’t be read.
+# Variables:
+#   $topic (String) - What is being researched.
+research-status-bar-failed =
+    .heading = Your report on { $topic } couldn’t be finished.
+# Variables:
+#   $topic (String) - What is being researched.
+research-status-bar-interrupted =
+    .heading = Your report on { $topic } stopped when { -brand-short-name } closed.
+# Link to the Tasks page, where every research report and monitor is listed.
+research-status-bar-manage = Manage and view all tasks
+research-status-bar-stop =
+    .label = Stop
+research-status-bar-view-progress =
+    .label = View progress
+research-status-bar-open-new-tab =
+    .label = Open in new tab
+research-status-bar-retry =
+    .label = Try again
+
 ## Research placeholder questions
 ## Clarifying questions that stand in for the ones the research model will
 ## write, until it is connected.

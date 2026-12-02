@@ -23,6 +23,8 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/ChatStore.sys.mjs",
   ResearchAgent:
     "moz-src:///browser/components/aiwindow/models/agents/ResearchAgent.sys.mjs",
+  ResearchStatusBars:
+    "moz-src:///browser/components/aiwindow/ui/modules/ResearchStatusBars.sys.mjs",
   isAllowedURLProtocol:
     "moz-src:///browser/components/aiwindow/models/SecurityProperties.sys.mjs",
   sanitizeUntrustedContent:
@@ -167,7 +169,7 @@ export class ResearchUI {
         if (step !== RESEARCH_STEPS.QUESTIONS) {
           return false;
         }
-        await this.#answer(message, conversation, updateData);
+        await this.#answer(message, conversation, window, updateData);
         return true;
       case RESEARCH_UPDATE_TYPES.RETRY:
         if (step !== RESEARCH_STEPS.ERROR) {
@@ -290,6 +292,7 @@ export class ResearchUI {
    *
    * @param {object} message
    * @param {object} conversation
+   * @param {ChromeWindow} window
    * @param {object} updateData - From ai-clarifying-question:answer.
    * @param {number} updateData.questionIndex
    * @param {?string} updateData.optionId - The listed answer picked, if any.
@@ -298,6 +301,7 @@ export class ResearchUI {
   static async #answer(
     message,
     conversation,
+    window,
     { questionIndex, optionId, text }
   ) {
     const { questions, currentIndex, answers } = message.toolUIData.properties;
@@ -326,14 +330,15 @@ export class ResearchUI {
       ...properties,
       step: RESEARCH_STEPS.STARTING,
     });
-    await this.#start(message, conversation);
+    await this.#start(message, conversation, window);
   }
 
   /**
    * @param {object} message
    * @param {object} conversation
+   * @param {ChromeWindow} window - Where the report's status bar shows.
    */
-  static async #start(message, conversation) {
+  static async #start(message, conversation, window) {
     const { sources, answers } = message.toolUIData.properties;
     const topic = message.toolUIData.properties.topic || sources[0]?.title;
     let run;
@@ -354,6 +359,9 @@ export class ResearchUI {
       return;
     }
     if (run) {
+      if (window) {
+        lazy.ResearchStatusBars.trackRun(window, run.id);
+      }
       message.content.body = this.#describeForModel(run);
       this.#setProperties(message, conversation, {
         step: RESEARCH_STEPS.STARTED,

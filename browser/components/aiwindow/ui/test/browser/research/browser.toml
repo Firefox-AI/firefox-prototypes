@@ -14,3 +14,5 @@ support-files = [
 ["browser_research_agent.js"]
 
 ["browser_research_chat.js"]
+
+["browser_research_status_bar.js"]

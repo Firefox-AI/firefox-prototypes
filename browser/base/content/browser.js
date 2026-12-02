@@ -678,6 +678,14 @@ customElements.setElementCreationCallback("agent-monitor-panel", () => {
   );
 });
 
+// Smart Window research reports each get a bar at the top of the window.
+customElements.setElementCreationCallback("research-status-bar", () => {
+  ChromeUtils.importESModule(
+    "chrome://browser/content/aiwindow/components/research-status-bar.mjs",
+    { global: "current" }
+  );
+});
+
 // The "Group my tabs" panel and flyout (Smart Window) render their content with
 // these light-DOM custom elements; both live in one module.
 for (const smartwindowGroupTabsTag of [
