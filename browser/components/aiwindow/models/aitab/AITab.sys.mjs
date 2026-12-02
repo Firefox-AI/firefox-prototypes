@@ -338,11 +338,11 @@ const PAGE_NOT_EDITABLE_ERROR = "This page cannot be modified";
  */
 
 /**
- * The result of a generation attempt: metadata plus the validated surface, or
- * a description of what went wrong and its canonical error code (the one
+ * The result of a generation attempt: metadata, the validated surface and the
+ * source URLs that could be read, or a description of what went wrong and its canonical error code (the one
  * reported to telemetry).
  *
- * @typedef {{metadata: AITabMetadata, surface: A2UISurface} | {error: string, code: string}} AITabResult
+ * @typedef {{metadata: AITabMetadata, surface: A2UISurface, readUrls: string[]} | {error: string, code: string}} AITabResult
  */
 
 /**
@@ -1196,7 +1196,7 @@ export class AITab {
       },
     };
 
-    return { metadata, surface: structured.surface };
+    return { metadata, surface: structured.surface, readUrls };
   }
 
   /**

@@ -4273,6 +4273,7 @@ smart_window:
       Recorded when generation of a new AI Tab page starts.
     bugs: &aitab_bugs
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2069132
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2087568
     data_reviews: &aitab_data_reviews
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2069132
     data_sensitivity:
@@ -4290,7 +4291,7 @@ smart_window:
         type: string
         description: >
           How the generation was requested: tab_list, tab_group, fxms,
-          chat, or chat_followup
+          chat, chat_followup, or research
       raw_content_len: &aitab_raw_content_len
         type: quantity
         unit: characters

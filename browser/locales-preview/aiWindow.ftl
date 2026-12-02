@@ -671,3 +671,29 @@ smartwindow-digest-form-save =
     .label = Save changes
 smartwindow-digest-form-error-description = Enter what you want this digest to cover.
 smartwindow-digest-form-error-url = Enter a valid website address.
+
+## Research progress
+## The step a running research report is on. Research turns a question into a
+## report built in the background from the user's tabs, while they keep
+## browsing.
+
+smartwindow-research-progress-reading-tabs = Reading your tabs
+
+## Research placeholder questions
+## Clarifying questions that stand in for the ones the research model will
+## write, until it is connected.
+
+smartwindow-research-stub-question-topic = What should the report answer?
+smartwindow-research-stub-option-from-tab = From this tab
+smartwindow-research-stub-question-focus = What should the report cover?
+smartwindow-research-stub-option-all = Everything in your tabs
+    .description = Pulls together what your tabs say
+smartwindow-research-stub-option-best = Just the best option
+    .description = One recommendation, with reasons
+smartwindow-research-stub-option-compare = A side-by-side comparison
+    .description = How the options stack up
+smartwindow-research-stub-question-depth = How much detail do you want?
+smartwindow-research-stub-option-overview = A quick overview
+    .description = The key points, kept short
+smartwindow-research-stub-option-detailed = A detailed report
+    .description = Every finding, with its sources

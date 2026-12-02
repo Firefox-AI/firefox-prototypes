@@ -15,6 +15,7 @@ BROWSER_CHROME_MANIFESTS += [
     "test/browser/get_page_content/browser.toml",
     "test/browser/http/browser.toml",
     "test/browser/organize_tabs/browser.toml",
+    "test/browser/research/browser.toml",
     "test/browser/resume/browser.toml",
     "test/browser/sidebar/browser.toml",
     "test/browser/smart_actions/browser.toml",

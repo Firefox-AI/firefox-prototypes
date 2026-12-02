@@ -1,0 +1,8 @@
+[DEFAULT]
+support-files = [
+  "head.js",
+  "!/browser/components/aiwindow/ui/test/browser/head.js",
+  "!/browser/components/aiwindow/ui/test/browser/head_aitab.js",
+]
+
+["browser_research_agent.js"]
