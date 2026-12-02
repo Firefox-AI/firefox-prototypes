@@ -184,6 +184,35 @@ add_task(async function test_website_confirmation_toggle_all_no_tabs() {
   });
 });
 
+add_task(async function test_website_confirmation_one_tab_no_toggle_all() {
+  await BrowserTestUtils.withNewTab(TEST_URL, async browser => {
+    await SpecialPowers.spawn(browser, [], async () => {
+      const confirmation = content.document.getElementById(
+        "test-confirmation-empty"
+      );
+
+      confirmation.tabs = [
+        {
+          token: "tab-1",
+          linkedPanel: "tab-1",
+          title: "Example Site",
+          iconSrc: "chrome://global/skin/icons/defaultFavicon.svg",
+          url: "https://example.com",
+          checked: true,
+        },
+      ];
+      await confirmation.updateComplete;
+
+      Assert.ok(
+        !confirmation.shadowRoot.querySelector(
+          '[data-l10n-id="smart-window-confirm-select-all"], [data-l10n-id="smart-window-confirm-deselect-all"]'
+        ),
+        "A single tab has no Select all button"
+      );
+    });
+  });
+});
+
 add_task(async function test_website_confirmation_close_button() {
   await BrowserTestUtils.withNewTab(TEST_URL, async browser => {
     await SpecialPowers.spawn(browser, [], async () => {

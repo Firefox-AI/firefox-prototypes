@@ -217,12 +217,14 @@ export class AIWebsiteConfirmation extends MozLitElement {
             <div class="fade-overlay fade-bottom"></div>
           </div>
           <div class="actions-section">
-            <moz-button
-              type="neutral"
-              @click=${this.handleToggleAll}
-              data-l10n-id=${toggleButtonL10nId}
-            >
-            </moz-button>
+            ${this.tabs.length !== 1
+              ? html`<moz-button
+                  type="neutral"
+                  @click=${this.handleToggleAll}
+                  data-l10n-id=${toggleButtonL10nId}
+                >
+                </moz-button>`
+              : ""}
             <moz-button
               @click=${this.handleConfirm}
               type="primary"
