@@ -27,6 +27,7 @@
 
 import {
   AGENT_COMMANDS,
+  isAgentCommandItemAvailable,
   parseAgentCommand,
 } from "chrome://browser/content/aiwindow/modules/AgentCommands.mjs";
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
@@ -1065,7 +1066,7 @@ export class AgentUI {
         }
       : parsed;
 
-    if (!parsedCommand) {
+    if (!parsedCommand || !isAgentCommandItemAvailable(parsedCommand.command)) {
       return false;
     }
 

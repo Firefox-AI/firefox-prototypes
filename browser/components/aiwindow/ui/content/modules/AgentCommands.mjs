@@ -25,6 +25,8 @@ export const AGENT_COMMANDS = Object.freeze({
  * @property {string} l10nId - Palette label
  * @property {string} descriptionL10nId - Palette description
  * @property {string} icon - Palette icon
+ * @property {() => boolean} [isAvailable] - Whether the command is offered
+ *   right now, on top of the checks every agent command has
  */
 
 /**
@@ -43,6 +45,17 @@ export const AGENT_COMMAND_ITEMS = new Map([
     },
   ],
 ]);
+
+/**
+ * Whether a palette command is offered right now
+ *
+ * @param {Values<typeof AGENT_COMMANDS>} id
+ * @returns {boolean}
+ */
+export function isAgentCommandItemAvailable(id) {
+  const item = AGENT_COMMAND_ITEMS.get(id);
+  return !!item && (item.isAvailable?.() ?? true);
+}
 
 // A leading "/" plus the command id, with the rest of the input as the prompt
 const COMMAND_REGEX = /^\/(\w+)\b\s*(.*)$/s;

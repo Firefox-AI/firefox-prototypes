@@ -7,6 +7,7 @@ import { createMentionsPlugin } from "chrome://browser/content/multilineeditor/p
 import { createCommandsPlugin } from "chrome://browser/content/multilineeditor/plugins/CommandsPlugin.mjs";
 import {
   AGENT_COMMAND_ITEMS,
+  isAgentCommandItemAvailable,
   parseAgentCommand,
 } from "chrome://browser/content/aiwindow/modules/AgentCommands.mjs";
 import UrlbarPrefs from "chrome://browser/content/urlbar/UrlbarContentPrefs.mjs";
@@ -87,7 +88,7 @@ export function getAgentCommandId(value) {
     return null;
   }
   const parsed = parseAgentCommand(value);
-  return parsed && AGENT_COMMAND_ITEMS.has(parsed.command)
+  return parsed && isAgentCommandItemAvailable(parsed.command)
     ? parsed.command
     : null;
 }
@@ -105,8 +106,15 @@ function getCommandSuggestions(query) {
   const normalized = query.trim().toLowerCase();
   // The panel keys off an id on each item, so fold the Map key into its value
   const items = [...AGENT_COMMAND_ITEMS]
-    .filter(([id]) => id.startsWith(normalized))
-    .map(([id, command]) => ({ id, ...command }));
+    .filter(
+      ([id]) => id.startsWith(normalized) && isAgentCommandItemAvailable(id)
+    )
+    .map(([id, { l10nId, descriptionL10nId, icon }]) => ({
+      id,
+      l10nId,
+      descriptionL10nId,
+      icon,
+    }));
   return items.length
     ? [{ headerL10nId: "smartbar-command-tasks-header", items }]
     : [];
