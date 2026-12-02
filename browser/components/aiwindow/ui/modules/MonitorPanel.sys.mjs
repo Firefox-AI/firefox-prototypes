@@ -17,7 +17,13 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/models/agents/Monitor.sys.mjs",
   MonitorUIUtils:
     "moz-src:///browser/components/aiwindow/ui/modules/MonitorUIUtils.sys.mjs",
+  RESEARCH_CHANGED_TOPIC:
+    "moz-src:///browser/components/aiwindow/models/agents/ResearchAgent.sys.mjs",
+  ResearchAgent:
+    "moz-src:///browser/components/aiwindow/models/agents/ResearchAgent.sys.mjs",
   TabMetrics: "moz-src:///browser/components/tabbrowser/TabMetrics.sys.mjs",
+  URILoadingHelper: "resource:///modules/URILoadingHelper.sys.mjs",
+  researchEnabled: { pref: "browser.smartwindow.research.enabled" },
   isAllowedWatchUrl:
     "moz-src:///browser/components/aiwindow/models/agents/Monitor.sys.mjs",
   gBundle() {
@@ -116,6 +122,8 @@ export const MonitorPanel = {
     // Opening the panel answers the attention dot. Taking the ids and
     // it only clears once the panel has committed to opening.
     const attentionIds = lazy.AIWindowToolbarButtons.takeMonitorAttentionIds();
+    const researchAttentionIds =
+      lazy.AIWindowToolbarButtons.takeResearchAttentionIds();
 
     // Anchor to the overflow button rather than the button itself when the
     // widget has been moved into the overflow panel.
@@ -125,6 +133,7 @@ export const MonitorPanel = {
 
     const panel = this._createPanel(win);
     panel._contents.attentionIds = attentionIds;
+    panel._contents.researchAttentionIds = researchAttentionIds;
     const onMonitorsChanged = () => this._syncContents(panel);
     let observingMonitors = false;
 
@@ -135,6 +144,7 @@ export const MonitorPanel = {
         onMonitorsChanged,
         lazy.MONITOR_AGENTS_CHANGED_TOPIC
       );
+      Services.obs.addObserver(onMonitorsChanged, lazy.RESEARCH_CHANGED_TOPIC);
       if (create) {
         this._openCreateView(panel, win);
       }
@@ -155,6 +165,10 @@ export const MonitorPanel = {
         Services.obs.removeObserver(
           onMonitorsChanged,
           lazy.MONITOR_AGENTS_CHANGED_TOPIC
+        );
+        Services.obs.removeObserver(
+          onMonitorsChanged,
+          lazy.RESEARCH_CHANGED_TOPIC
         );
       }
       panel.remove();
@@ -220,6 +234,9 @@ export const MonitorPanel = {
     contents.addEventListener("agent-monitor-panel:open-task", event =>
       this._onOpenTask(panel, win, event.detail.id)
     );
+    contents.addEventListener("agent-monitor-panel:open-research", event =>
+      this._onOpenResearch(panel, win, event.detail.id)
+    );
     panel._contents = contents;
 
     panel.append(header, doc.createXULElement("toolbarseparator"), contents);
@@ -265,6 +282,26 @@ export const MonitorPanel = {
     const tabs = this._openTaskTabs(win, urls);
     this._groupTaskTabs(win, id, tabs, monitor.monitorName);
     win.gBrowser.selectedTab = tabs[0];
+  },
+
+  /**
+   * Opens a finished research report, or the Tasks page for any other report,
+   * where it can be followed or acted on.
+   *
+   * @param {XULElement} panel
+   * @param {ChromeWindow} win
+   * @param {string} id - The research run whose row was activated.
+   */
+  async _onOpenResearch(panel, win, id) {
+    panel.hidePopup();
+    const run = await lazy.ResearchAgent.getRun(id);
+    const reportURL = lazy.ResearchAgent.reportURL(run);
+    if (!reportURL) {
+      win.switchToTabHavingURI(TASKS_PAGE_URL, true);
+      return;
+    }
+    lazy.URILoadingHelper.openTrustedLinkIn(win, reportURL, "tab");
+    await lazy.ResearchAgent.markSeen([id]);
   },
 
   /**
@@ -393,10 +430,14 @@ export const MonitorPanel = {
    */
   async _syncContents(panel) {
     let monitors;
+    let research = [];
     try {
-      monitors = await lazy.MonitorAgent.listMonitors();
+      [monitors, research] = await Promise.all([
+        lazy.MonitorAgent.listMonitors(),
+        lazy.researchEnabled ? lazy.ResearchAgent.listRuns() : [],
+      ]);
     } catch (error) {
-      console.error("Failed to list monitors:", error);
+      console.error("Failed to list tasks:", error);
       return;
     }
     // The panel can close while the monitors are being read.
@@ -409,7 +450,12 @@ export const MonitorPanel = {
     // like we intend.
     panel._contents.monitors = monitors
       .sort((a, b) => new Date(b.lastRunTime) - new Date(a.lastRunTime))
-      .map(monitor => lazy.MonitorUIUtils.formatMonitorForDisplay(monitor));
+      .map(monitor => ({
+        ...lazy.MonitorUIUtils.formatMonitorForDisplay(monitor),
+        lastRunTime: new Date(monitor.lastRunTime).getTime(),
+      }));
+    panel._contents.research = research;
+    panel._contents.researchEnabled = lazy.researchEnabled;
   },
 
   /**

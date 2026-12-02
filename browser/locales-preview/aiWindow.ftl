@@ -759,8 +759,11 @@ research-status-bar-retry =
     .label = Try again
 
 ## Research status
-## A research report's status under its title.
+## A research report's status, in a badge or under its title.
 
+research-status-running = In progress
+# The report finished.
+research-status-ready = Done
 research-status-failed = Couldn’t finish
 research-status-stopped = Cancelled
 
@@ -832,6 +835,26 @@ ai-tasks-research-stop-confirm-button = Stop
 ai-tasks-research-delete-confirmation-title = Delete this report?
 ai-tasks-research-delete-confirmation-message = The report page goes with it. Your monitors are not affected.
 ai-tasks-research-delete-confirm-button = Delete
+
+## Tasks toolbar panel with research
+## The Tasks toolbar panel once it lists research reports next to monitors.
+
+# Section headings. New holds what the user hasn't seen yet.
+smartwindow-tasks-panel-new = New
+smartwindow-tasks-panel-recent = Recent
+# Shown when there are no tasks of any kind.
+smartwindow-tasks-panel-empty-title = No tasks yet.
+smartwindow-tasks-panel-empty-description = Watch a page or research a question to see it here.
+# Under a research report's title once it has finished.
+# Variables:
+#   $when (String) - How long ago, already localized, e.g. "2 min. ago".
+smartwindow-tasks-panel-research-finished = Finished { $when }
+# Under a research report's title once it failed or was stopped.
+# Variables:
+#   $when (String) - How long ago, already localized, e.g. "2 min. ago".
+smartwindow-tasks-panel-research-ended = Ended { $when }
+# Shown on the right of a finished research report's row.
+smartwindow-tasks-panel-result-report-ready = Report ready
 
 ## Research placeholder questions
 ## Clarifying questions that stand in for the ones the research model will

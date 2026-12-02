@@ -106,6 +106,24 @@
   font-size: var(--font-size-small);
 }
 
+.tasks-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-xxsmall);
+  margin: var(--space-large) var(--space-medium);
+  color: var(--text-color-deemphasized);
+  font-size: var(--font-size-small);
+  text-align: center;
+}
+
+.tasks-empty-title {
+  margin: 0;
+  color: var(--text-color);
+  font-size: var(--font-size-root);
+  font-weight: var(--font-weight-semibold);
+}
+
 .monitor-rows {
   display: flex;
   flex-direction: column;

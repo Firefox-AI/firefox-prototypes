@@ -114,20 +114,14 @@
   color: var(--monitor-status-chip-text-color);
 }
 
-:host(monitor-status-chip[kind="watching"]) {
+:host(monitor-status-chip:is([kind="watching"], [kind="research-running"], [kind="research-ready"])) {
   --monitor-status-chip-background-color: light-dark(var(--color-violet-desaturated-10), var(--color-violet-desaturated-70));
   --monitor-status-chip-text-color: var(--smartwindow-text-color-accent-primary, light-dark(var(--color-violet-60), var(--color-violet-30)));
 }
 
-:host(monitor-status-chip[kind="paused"]) {
+:host(monitor-status-chip:is([kind="paused"], [kind="research-failed"], [kind="research-stopped"])) {
   --monitor-status-chip-background-color: light-dark(var(--color-gray-10), var(--color-gray-60));
   --monitor-status-chip-text-color: light-dark(var(--color-gray-60), var(--color-gray-10));
-}
-
-/* A status the chip has nothing to say about renders nothing, so it must not
-   leave an empty pill behind. */
-:host(monitor-status-chip:not([kind="watching"], [kind="paused"])) {
-  display: none;
 }
 
 @media (prefers-contrast) {

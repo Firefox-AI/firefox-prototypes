@@ -4,6 +4,8 @@ prefs = [
   "browser.smartwindow.agent.enabled=true",
   # Research is off by default until it ships.
   "browser.smartwindow.research.enabled=true",
+  # The Tasks toolbar panel's animations would otherwise slow its tests.
+  "ui.prefersReducedMotion=1",
 ]
 support-files = [
   "head.js",
@@ -18,3 +20,5 @@ support-files = [
 ["browser_research_status_bar.js"]
 
 ["browser_research_tasks_page.js"]
+
+["browser_research_tasks_panel.js"]

@@ -47,6 +47,21 @@ const lazy = XPCOMUtils.declareLazy({
   PanelMultiView:
     "moz-src:///browser/components/customizableui/PanelMultiView.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
+  RESEARCH_CHANGED_TOPIC:
+    "moz-src:///browser/components/aiwindow/models/agents/ResearchAgent.sys.mjs",
+  RESEARCH_STATUS:
+    "moz-src:///browser/components/aiwindow/models/agents/ResearchAgent.sys.mjs",
+  ResearchAgent:
+    "moz-src:///browser/components/aiwindow/models/agents/ResearchAgent.sys.mjs",
+  console: () =>
+    console.createInstance({
+      logModule: "AIWindowToolbarButtons",
+      maxLogLevelPref: "browser.smartwindow.agentUI.logLevel",
+    }),
+  researchEnabled: {
+    pref: "browser.smartwindow.research.enabled",
+    onUpdate: () => AIWindowToolbarButtons.refreshResearchAttention(),
+  },
   agentEnabled: {
     pref: "browser.smartwindow.agent.enabled",
     onUpdate: () => AIWindowToolbarButtons.updateMonitorRegistration(),
@@ -126,6 +141,9 @@ class ToolbarButtons {
       case lazy.MONITOR_RUN_FAILED_TOPIC:
         lazy.MonitorAttention.recordError(data);
         this.updateMonitorButtons();
+        break;
+      case lazy.RESEARCH_CHANGED_TOPIC:
+        this.refreshResearchAttention();
         break;
     }
   }
@@ -248,7 +266,59 @@ class ToolbarButtons {
    * @returns {boolean} Whether the monitor button should carry the dot.
    */
   get hasMonitorAttention() {
-    return lazy.MonitorAttention.hasAttention || this.hasMonitorAnnouncement;
+    return (
+      lazy.MonitorAttention.hasAttention ||
+      !!this.#researchAttentionIds.length ||
+      this.hasMonitorAnnouncement
+    );
+  }
+
+  /** Research reports that ended and that the user hasn't seen. */
+  #researchAttentionIds = [];
+  // Counts refreshes and takes, so a refresh that started before the panel
+  // took the ids doesn't bring them back.
+  #researchAttentionVersion = 0;
+
+  /**
+   * Re-reads which research reports ended unseen, which lights the dot.
+   */
+  async refreshResearchAttention() {
+    const version = ++this.#researchAttentionVersion;
+    let ids = [];
+    if (lazy.researchEnabled) {
+      try {
+        ids = (await lazy.ResearchAgent.listRuns())
+          .filter(
+            run => run.status !== lazy.RESEARCH_STATUS.RUNNING && !run.seen
+          )
+          .map(run => run.id);
+      } catch (error) {
+        lazy.console.error("Could not list research reports", error);
+      }
+    }
+    if (version !== this.#researchAttentionVersion) {
+      return;
+    }
+    this.#researchAttentionIds = ids;
+    this.updateMonitorButtons();
+  }
+
+  /**
+   * The research reports to show as new, marking them seen so the dot clears.
+   *
+   * @returns {string[]} Research run ids.
+   */
+  takeResearchAttentionIds() {
+    const ids = this.#researchAttentionIds;
+    this.#researchAttentionIds = [];
+    this.#researchAttentionVersion++;
+    this.updateMonitorButtons();
+    if (ids.length) {
+      lazy.ResearchAgent.markSeen(ids).catch(error =>
+        lazy.console.error("Could not mark research reports seen", error)
+      );
+    }
+    return ids;
   }
 
   /**
@@ -460,7 +530,9 @@ class ToolbarButtons {
     });
     Services.obs.addObserver(this, lazy.MONITOR_CONDITION_MET_TOPIC);
     Services.obs.addObserver(this, lazy.MONITOR_RUN_FAILED_TOPIC);
+    Services.obs.addObserver(this, lazy.RESEARCH_CHANGED_TOPIC);
     this.#monitorCreated = true;
+    this.refreshResearchAttention();
   }
 
   #destroyMonitorWidget() {
@@ -469,6 +541,7 @@ class ToolbarButtons {
     }
     Services.obs.removeObserver(this, lazy.MONITOR_CONDITION_MET_TOPIC);
     Services.obs.removeObserver(this, lazy.MONITOR_RUN_FAILED_TOPIC);
+    Services.obs.removeObserver(this, lazy.RESEARCH_CHANGED_TOPIC);
     lazy.CustomizableUI.destroyWidget(MONITOR_WIDGET_ID);
     this.#monitorCreated = false;
   }

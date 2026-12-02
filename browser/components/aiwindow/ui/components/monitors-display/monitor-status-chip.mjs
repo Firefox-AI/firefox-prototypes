@@ -8,31 +8,40 @@ import { MozLitElement } from "chrome://global/content/lit-utils.mjs";
 const STATUS_L10N_IDS = {
   watching: "ai-tasks-alert-status-watching",
   paused: "ai-tasks-alert-status-paused",
+  "research-running": "research-status-running",
+  "research-ready": "research-status-ready",
+  "research-failed": "research-status-failed",
+  "research-stopped": "research-status-stopped",
 };
 
 /**
- * Pill stating whether a monitor is currently watching or paused. Every surface
- * that lists monitors shows it, and each of those lives in its own shadow root,
- * so the pill is an element rather than a class they would each have to style.
+ * Pill stating whether a task is active: a monitor watching or paused, or a
+ * research report running or how it ended. Every surface that lists tasks
+ * shows it, and each of those lives in its own shadow root, so the pill is an
+ * element rather than a class they would each have to style.
  *
- * @property {"watching"|"paused"} kind - Which status to state. Reflected so
- *   the stylesheet can colour the pill. Anything else renders nothing.
+ * @property {string} kind - Which status to state, a key of STATUS_L10N_IDS.
+ *   Reflected so the stylesheet can colour the pill. Anything else hides it.
  */
 export class MonitorStatusChip extends MozLitElement {
   static properties = {
     kind: { type: String, reflect: true },
   };
 
+  willUpdate() {
+    this.hidden = !STATUS_L10N_IDS[this.kind];
+  }
+
   render() {
-    const l10nId = STATUS_L10N_IDS[this.kind];
-    // The stylesheet is rendered even with nothing to say, because it carries
-    // the rule that keeps an empty pill from taking up room.
+    if (this.hidden) {
+      return nothing;
+    }
     return html`
       <link
         rel="stylesheet"
         href="chrome://browser/content/aiwindow/components/monitors-display.css"
       />
-      ${l10nId ? html`<span data-l10n-id=${l10nId}></span>` : nothing}
+      <span data-l10n-id=${STATUS_L10N_IDS[this.kind]}></span>
     `;
   }
 }
