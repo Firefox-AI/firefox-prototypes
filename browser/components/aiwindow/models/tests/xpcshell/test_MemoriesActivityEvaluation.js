@@ -1186,6 +1186,29 @@ add_task(async function test_c3a_evaluates_with_contextual_embeddings() {
   });
 });
 
+add_task(async function test_semantic_arms_record_sensitivity_defaults() {
+  await seedSemanticFixture();
+  await withGroupingModel(async () => {
+    await withContextualEmbedder(async () => {
+      for (const variant of ["V5", "V7"]) {
+        const result = await evaluateActivityGrouping({
+          ...v5Options,
+          variant,
+          config: {},
+        });
+        Assert.equal(result.settings.config.h3wMaxGapMs, 900_000);
+        Assert.equal(result.settings.config.lineageContextAncestors, true);
+        Assert.deepEqual(result.settings.rules.N1, { maxGapMs: 900_000 });
+        Assert.ok(!result.settings.rules.H3w, `${variant} leaves H3w off`);
+        Assert.ok(
+          !result.settings.config.enabledRules.includes("H3w"),
+          `${variant} does not enable H3w by default`
+        );
+      }
+    });
+  });
+});
+
 add_task(async function test_c3a_does_not_chain_unrelated_groups() {
   const groups = [
     ["lodging"],
@@ -1420,6 +1443,159 @@ add_task(function test_v2_chat_edge_rules() {
   ]);
 });
 
+add_task(function test_h3w_ledger_edges() {
+  const visits = [
+    ["v-at-gap", 2_100_000, "at-gap"],
+    ["v-before-nearest", 1_300_000, "before-nearest"],
+    ["v-past-gap", 2_100_001, "past-gap"],
+    ["v-h3-wins", 1_050_000, "h3-wins"],
+    ["v-h3-two-convs", 1_050_000, "h3-two-convs"],
+    ["v-ledger-two-convs", 1_050_000, "ledger-two-convs"],
+    ["v-weak", 1_050_000, "weak"],
+  ];
+  const uses = [
+    ...visits.map(([id, time, pageURL]) => edgeVisit(id, time, { pageURL })),
+    ...[
+      ["m-a", 1_000_000, "chat"],
+      ["m-b", 1_500_000, "chat"],
+      ["m-other", 1_000_000, "other"],
+    ].map(([id, anchorMs, convId]) => ({
+      id,
+      anchorMs,
+      convId,
+      source_type: "chat_message",
+    })),
+  ];
+  const message = (url, owner, convId = "chat") => ({
+    url,
+    timestampMs: 1_000_000,
+    ownerMessageId: owner,
+    sourceMessageId: owner,
+    convId,
+    source: "context-mention",
+    scope: "message",
+    evidenceClass: "strong",
+    direction: "either",
+  });
+  const ledger = (
+    url,
+    source,
+    convId = "chat",
+    evidenceClass = "ledger_only"
+  ) => ({
+    url,
+    timestampMs: null,
+    ownerMessageId: null,
+    sourceMessageId: null,
+    convId,
+    source,
+    scope: "conversation",
+    evidenceClass,
+    direction: "either",
+  });
+  const evidence = [
+    ledger("at-gap", "seen-url"),
+    ledger("before-nearest", "search-result-url"),
+    ledger("past-gap", "seen-url"),
+    message("h3-wins", "m-a"),
+    ledger("h3-wins", "seen-url"),
+    message("h3-two-convs", "m-a"),
+    message("h3-two-convs", "m-other", "other"),
+    ledger("h3-two-convs", "seen-url"),
+    ledger("ledger-two-convs", "seen-url"),
+    ledger("ledger-two-convs", "seen-url", "other"),
+    ledger("weak", "seen-url", "chat", "weak"),
+  ];
+  const h3 = { H3: { maxGapMs: 900_000 } };
+  Assert.deepEqual(
+    edgeTuples(buildExperimentEdges(uses, evidence, { rules: h3 })),
+    [["v-h3-wins", "m-a", "chat-context-mention"]]
+  );
+  const edges = buildExperimentEdges(uses, evidence, {
+    rules: { ...h3, H3w: { maxGapMs: 600_000 } },
+  });
+  Assert.deepEqual(edgeTuples(edges), [
+    ["v-h3-wins", "m-a", "chat-context-mention"],
+    ["v-before-nearest", "m-b", "chat-search-result-url"],
+    ["v-at-gap", "m-b", "chat-seen-url"],
+  ]);
+});
+
+add_task(async function test_lineage_context_ancestors() {
+  const base = "https://bridge.example/";
+  const fixture = [
+    ["ancestor", -60_000],
+    ["left", 60_000],
+    ["right", 120_000],
+  ];
+  await PlacesTestUtils.addVisits(
+    fixture.map(([page, offset]) => ({
+      url: base + page,
+      visitDate: new Date(cutoff + offset),
+    }))
+  );
+  await PlacesUtils.withConnectionWrapper("seed-ancestor-bridge", db =>
+    db.execute(
+      `UPDATE moz_historyvisits SET from_visit = (
+         SELECT v.id FROM moz_historyvisits v JOIN moz_places p ON p.id = v.place_id
+         WHERE p.url = :ancestor)
+       WHERE place_id IN (SELECT id FROM moz_places WHERE url IN (:left, :right))`,
+      {
+        ancestor: base + "ancestor",
+        left: base + "left",
+        right: base + "right",
+      }
+    )
+  );
+  const options = { variant: "V2", cutoffMs: cutoff, endMs: end };
+  const bridged = await evaluateActivityGrouping({ ...options, config: {} });
+  const split = await evaluateActivityGrouping({
+    ...options,
+    config: { lineageContextAncestors: false },
+  });
+  Assert.equal(bridged.settings.config.lineageContextAncestors, true);
+  Assert.deepEqual(bridged.settings.rules.N1, { maxGapMs: 900_000 });
+  Assert.equal(split.settings.config.lineageContextAncestors, false);
+  Assert.deepEqual(split.settings.rules.N1, {
+    maxGapMs: 900_000,
+    contextAncestors: false,
+  });
+  Assert.equal(bridged.diagnostics.edgesByReason.navigation, 2);
+  Assert.ok(!split.diagnostics.edgesByReason.navigation);
+  Assert.equal(bridged.actions.length, 1);
+  Assert.equal(split.actions.length, 2);
+  const visitIds = result =>
+    result.sourceRecords.places_visit.map(({ id }) => id).sort();
+  Assert.equal(visitIds(bridged).length, 2);
+  Assert.deepEqual(visitIds(split), visitIds(bridged));
+  Assert.deepEqual(
+    split.diagnostics.exclusions,
+    bridged.diagnostics.exclusions
+  );
+  Assert.deepEqual(
+    bridged.diagnostics.exclusions.map(({ reason }) => reason),
+    ["context"]
+  );
+
+  const invalid = [
+    ...["V1", "V3", "V4", "V6"].map(variant => [variant, false]),
+    ["V2", "false"],
+    ["V2", 0],
+  ];
+  for (const [variant, value] of invalid) {
+    await Assert.rejects(
+      evaluateActivityGrouping({
+        ...options,
+        variant,
+        config: { lineageContextAncestors: value },
+      }),
+      /Invalid activity grouping setting: lineageContextAncestors/,
+      `${variant} rejects ${JSON.stringify(value)}`
+    );
+  }
+  await PlacesUtils.history.clear();
+});
+
 add_task(async function test_runner_config() {
   const options = { variant: "V1", cutoffMs: cutoff, endMs: end };
   const invalid = [
@@ -1488,4 +1664,38 @@ add_task(async function test_runner_config() {
       )
     );
   }
+});
+
+add_task(async function test_h3w_settings() {
+  const options = { variant: "V2", cutoffMs: cutoff, endMs: end };
+  const v2Rules = ["N1", "N2", "N3", "H1", "H2", "H3"];
+  const invalid = [
+    ["V2", { enabledRules: ["N1", "H3w"] }, "enabledRules"],
+    ["V2", { enabledRules: [...v2Rules, "H3w", "H3w"] }, "enabledRules"],
+    ["V2", { h3wMaxGapMs: -1 }, "h3wMaxGapMs"],
+  ];
+  for (const variant of ["V1", "V3", "V4", "V6"]) {
+    invalid.push(
+      [variant, { enabledRules: ["H3", "H3w"] }, "enabledRules"],
+      [variant, { h3wMaxGapMs: 900_000 }, "h3wMaxGapMs"]
+    );
+  }
+  for (const [variant, config, key] of invalid) {
+    await Assert.rejects(
+      evaluateActivityGrouping({ ...options, variant, config }),
+      new RegExp(`Invalid activity grouping setting: ${key}`),
+      `${variant} rejects ${JSON.stringify(config)}`
+    );
+  }
+
+  const primary = await evaluateActivityGrouping({ ...options, config: {} });
+  Assert.equal(primary.settings.config.h3wMaxGapMs, 900_000);
+  Assert.deepEqual(primary.settings.config.enabledRules, v2Rules);
+  Assert.ok(!primary.settings.rules.H3w);
+  const h3w = await evaluateActivityGrouping({
+    ...options,
+    config: { enabledRules: [...v2Rules, "H3w"], h3wMaxGapMs: 60_000 },
+  });
+  Assert.deepEqual(h3w.settings.rules.H3w, { maxGapMs: 60_000 });
+  Assert.deepEqual(h3w.settings.rules.H3, primary.settings.rules.H3);
 });

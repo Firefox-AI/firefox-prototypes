@@ -81,6 +81,9 @@ const V2_RULES = {
   H3: { maxGapMs: 900_000 },
 };
 const C1 = { maxGapMs: null };
+const H3W_MAX_GAP_MS = 900_000;
+// Optional rules that a run can enable, keyed to the preset rule each requires.
+const OPTIONAL_RULES = { H3w: "H3" };
 const EXPERIMENT_PRESETS = new Map([
   ["V1", { gapMs: 300_000 }],
   ["V2", { rules: V2_RULES }],
@@ -742,9 +745,25 @@ function compareUses(a, b) {
 }
 
 /**
+ * @param {object} use Prepared browsing use.
+ * @param {object[]} pageEvidence Eligible evidence for the use's page.
+ * @param {number} gapMs Maximum distance between the use and the evidence.
+ * @returns {object[]} Evidence within the gap whose direction allows the offset.
+ */
+function qualifyingEvidence(use, pageEvidence, gapMs) {
+  return pageEvidence.filter(evidence => {
+    const offset = use.anchorMs - evidence.timestampMs;
+    return (
+      Math.abs(offset) <= gapMs &&
+      (evidence.direction === "either" ||
+        (evidence.direction === "forward" && offset >= 0))
+    );
+  });
+}
+
+/**
  * Pick the chat message evidence that links a browsing use to a conversation.
- * Evidence qualifies when it is within the gap and its direction allows the
- * offset. A link is made only when all qualifying evidence comes from one
+ * A link is made only when all qualifying evidence comes from one
  * conversation; then the nearest evidence wins, with ties broken by earlier
  * timestamp, source, source message, and owner message.
  *
@@ -754,14 +773,7 @@ function compareUses(a, b) {
  * @returns {?object} The chosen evidence, or null if there is no unique link.
  */
 function nearestEvidence(use, pageEvidence, gapMs) {
-  const candidates = pageEvidence.filter(evidence => {
-    const offset = use.anchorMs - evidence.timestampMs;
-    return (
-      Math.abs(offset) <= gapMs &&
-      (evidence.direction === "either" ||
-        (evidence.direction === "forward" && offset >= 0))
-    );
-  });
+  const candidates = qualifyingEvidence(use, pageEvidence, gapMs);
   if (new Set(candidates.map(evidence => evidence.convId)).size !== 1) {
     return null;
   }
@@ -852,6 +864,7 @@ function buildRuleEdges(uses, chatEvidence, rules) {
       const parent = visitsById.get(visit.parentVisitId);
       if (
         parent &&
+        (rules.N1.contextAncestors !== false || !parent.contextOnly) &&
         parent.anchorMs <= visit.anchorMs &&
         visit.anchorMs - parent.anchorMs <= rules.N1.maxGapMs
       ) {
@@ -951,12 +964,42 @@ function buildRuleEdges(uses, chatEvidence, rules) {
       ),
       evidence => evidence.url
     );
+    // H3w stamps each ledger-only URL at every in-window user message of its
+    // conversation, because the ledger has no timestamps.
+    const ledgerByPage = Map.groupBy(
+      rules.H3w
+        ? chatEvidence
+            .filter(
+              evidence =>
+                evidence.scope === "conversation" &&
+                evidence.evidenceClass === "ledger_only"
+            )
+            .flatMap(evidence =>
+              chats
+                .filter(chat => chat.convId === evidence.convId)
+                .map(chat => ({
+                  ...evidence,
+                  timestampMs: chat.anchorMs,
+                  sourceMessageId: chat.id,
+                  ownerMessageId: chat.id,
+                }))
+            )
+        : [],
+      evidence => evidence.url
+    );
     for (const use of browse) {
-      const evidence = nearestEvidence(
-        use,
-        evidenceByPage.get(use.pageURL) ?? [],
-        rules.H3.maxGapMs
-      );
+      const pageEvidence = evidenceByPage.get(use.pageURL) ?? [];
+      let evidence = nearestEvidence(use, pageEvidence, rules.H3.maxGapMs);
+      if (
+        rules.H3w &&
+        !qualifyingEvidence(use, pageEvidence, rules.H3.maxGapMs).length
+      ) {
+        evidence = nearestEvidence(
+          use,
+          ledgerByPage.get(use.pageURL) ?? [],
+          rules.H3w.maxGapMs
+        );
+      }
       if (evidence) {
         addEdge(
           use,
@@ -1251,10 +1294,20 @@ function resolveExperimentConfig(config, preset) {
     checks.enabledRules = value =>
       Array.isArray(value) &&
       new Set(value).size === value.length &&
-      value.every(rule => presetRules.includes(rule));
+      value.every(
+        rule =>
+          presetRules.includes(rule) ||
+          (Object.hasOwn(OPTIONAL_RULES, rule) &&
+            presetRules.includes(OPTIONAL_RULES[rule]) &&
+            value.includes(OPTIONAL_RULES[rule]))
+      );
     if (navigationRules.some(rule => preset.rules[rule])) {
       defaults.navEdgeMaxGapMs = NAV_EDGE_MAX_GAP_MS;
       checks.navEdgeMaxGapMs = isDuration;
+    }
+    if (preset.rules.N1) {
+      defaults.lineageContextAncestors = true;
+      checks.lineageContextAncestors = value => typeof value === "boolean";
     }
     for (const rule of ["H1", "H2", "H3"]) {
       if (preset.rules[rule]) {
@@ -1263,6 +1316,10 @@ function resolveExperimentConfig(config, preset) {
         checks[key] = value =>
           isDuration(value) || (rule === "H2" && value === null);
       }
+    }
+    if (preset.rules.H3) {
+      defaults.h3wMaxGapMs = H3W_MAX_GAP_MS;
+      checks.h3wMaxGapMs = isDuration;
     }
     if (preset.rules.C3a) {
       defaults.embeddingMinCosine = DEFAULT_EMBEDDING_MIN_COSINE;
@@ -1299,7 +1356,10 @@ function resolveExperimentConfig(config, preset) {
   for (const rule of effective.enabledRules) {
     if (navigationRules.includes(rule)) {
       rules[rule] = { maxGapMs: effective.navEdgeMaxGapMs };
-    } else if (["H1", "H2", "H3"].includes(rule)) {
+      if (rule === "N1" && !effective.lineageContextAncestors) {
+        rules.N1.contextAncestors = false;
+      }
+    } else if (["H1", "H2", "H3", "H3w"].includes(rule)) {
       rules[rule] = { maxGapMs: effective[`${rule.toLowerCase()}MaxGapMs`] };
     } else {
       rules[rule] = preset.rules[rule];
