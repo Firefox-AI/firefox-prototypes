@@ -23,6 +23,11 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
  *   ACTION_TYPES, so the model's suggestions don't repeat a local one.
  * @property {string} [detail] - Where a jump goes, so the model's jump to
  *   where a local one goes doesn't show twice.
+ * @property {"local" | "model"} [source] - Whether the browser found it on
+ *   the device, from what it knows about the page, or the model suggested
+ *   it. The button asking for suggestions has none.
+ * @property {Suggestion} [suggestion] - What the model answered, for a model's
+ *   action.
  * @property {() => ?Promise<void>} run - Called on click, and not again until
  *   a returned promise settles.
  */

@@ -659,6 +659,50 @@ smart-actions-suggest-empty =
     .label = No suggestions for this page
     .tooltiptext = { -smart-window-brand-name } reads this page again to suggest what to do next
 
+## Context menu of the smart actions toolbar, for trying out its suggestions
+## and sharing what the assistant answered. The first items show only when
+## the menu opens on one of the toolbar’s buttons.
+
+# Shown on an action the browser offers from what it already knows about the
+# page, without sending the page anywhere.
+smart-actions-menu-from-local =
+    .label = Found on this device
+smart-actions-menu-from-model =
+    .label = Suggested by { -smart-window-brand-name }
+smart-actions-menu-copy-action =
+    .label = Copy action details
+    .accesskey = C
+smart-actions-menu-auto-suggest =
+    .label = Suggest on every page
+    .accesskey = S
+smart-actions-menu-local-actions =
+    .label = Show actions found on this device
+    .accesskey = h
+# A submenu for trying other prompts for the assistant. Its other items are
+# the names of the parts of the prompt, which aren’t translated.
+smart-actions-menu-prompt =
+    .label = Prompt
+    .accesskey = r
+smart-actions-menu-starters =
+    .label = Use conversation starters instead
+smart-actions-menu-edit-prompt =
+    .label = Edit prompt…
+smart-actions-menu-suggest-again =
+    .label = Suggest again
+    .accesskey = A
+smart-actions-menu-copy-details =
+    .label = Copy debugging details
+    .accesskey = D
+# Hides the toolbar in every window.
+smart-actions-menu-turn-off =
+    .label = Turn off smart actions
+    .accesskey = T
+
+## Dialog for editing the prompt from the smart actions toolbar’s menu.
+
+smart-actions-edit-prompt-title = Edit prompt
+smart-actions-edit-prompt-text = The prompt { -smart-window-brand-name } sends to suggest actions. Leave it empty to go back to the default prompt.
+
 ## Smart Window digest starter dismiss button
 ## Shown on hover over a digest starter pill. Turns off the digest and
 ## removes its pill from the starter row.

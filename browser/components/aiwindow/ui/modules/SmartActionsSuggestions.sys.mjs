@@ -36,6 +36,10 @@ const lazy = XPCOMUtils.declareLazy({
   sanitizeUntrustedContent:
     "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs",
   suggestionValidator: () => new lazy.JsonSchema.Validator(SUGGESTION_SCHEMA),
+  // Comma-separated placeholders the prompt leaves empty, which the menu sets.
+  skipPlaceholders: {
+    pref: "browser.smartwindow.actionsToolbar.skipPlaceholders",
+  },
 });
 
 /**
@@ -133,9 +137,17 @@ const PROMPT_VALUES = {
  * @param {string[]} types - Types the model can suggest.
  * @param {number} count - How many to ask for, as {n}.
  * @param {AbortSignal} signal
+ * @param {object} request - Gets the model asked and its whole answer.
  * @returns {Promise<Suggestion[]>}
  */
-export async function generateFromPrompt(win, prompt, types, count, signal) {
+export async function generateFromPrompt(
+  win,
+  prompt,
+  types,
+  count,
+  signal,
+  request
+) {
   // Limit of each placeholder the prompt uses, if it has one.
   const used = new Map();
   const template = prompt.replace(
@@ -156,13 +168,18 @@ export async function generateFromPrompt(win, prompt, types, count, signal) {
           removeBoilerplate: true,
           useSimpleText: true,
         }));
+  const skipped = new Set(lazy.skipPlaceholders.split(","));
   const values = {
     n: count,
-    ...Object.fromEntries(types.map(type => [`can_${type}`, true])),
+    ...Object.fromEntries(
+      types.map(type => [`can_${type}`, !skipped.has(`can_${type}`)])
+    ),
   };
   for (const [key, read] of Object.entries(PROMPT_VALUES)) {
     if (used.has(key)) {
-      values[key] = await read(win, used.get(key), readPage);
+      values[key] = skipped.has(key)
+        ? ""
+        : await read(win, used.get(key), readPage);
     }
   }
   // A jump needs a section link or the page text to say where it goes.
@@ -172,6 +189,7 @@ export async function generateFromPrompt(win, prompt, types, count, signal) {
   signal.throwIfAborted();
   // TODO: Bug 2092649 - proper prompt feature instead of pref and chat model
   const conversation = await lazy.buildConversation(lazy.MODEL_FEATURES.CHAT);
+  request.model = conversation.engine.model;
   conversation.addUserMessage(lazy.renderPrompt(template, values));
   const result = await conversation.run({
     token: await lazy.AuthProvider.getToken(),
@@ -195,6 +213,7 @@ export async function generateFromPrompt(win, prompt, types, count, signal) {
       }),
     },
   });
+  request.answer = result?.finalOutput ?? null;
   const actions = lazy.parseAndExtractJSON(result, {})?.actions;
   return Array.isArray(actions)
     ? actions.filter(

@@ -46,6 +46,10 @@ let promptPushed = false;
 
 describe("Smart actions toolbar prompt", () => {
   const page = useToolbarWindow();
+  // Reads every part, including the page text the default leaves out.
+  usePrefs({
+    set: [["browser.smartwindow.actionsToolbar.skipPlaceholders", ""]],
+  });
 
   beforeEach(async () => {
     await loadInTab(page.tab, RECIPE_URL);

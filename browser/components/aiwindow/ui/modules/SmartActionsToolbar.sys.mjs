@@ -34,8 +34,15 @@ const TOOLBAR_ID = "smart-actions-toolbar";
 
 /**
  * @typedef {object} SuggestionRequest
+ * @property {object} settings - The prefs besides the prompt that it was made
+ *   with.
  * @property {Suggestion[]} [suggestions] - Absent when the request failed.
  * @property {string} [error] - Why the request failed.
+ * @property {?string} [model] - The chat model asked.
+ * @property {?string} [answer] - The model's answer as it came, with any
+ *   suggestions that were dropped.
+ * @property {number} [durationMs] - How long reading the page and asking
+ *   took.
  */
 
 const lazy = XPCOMUtils.declareLazy({
@@ -50,6 +57,8 @@ const lazy = XPCOMUtils.declareLazy({
   MonitorPanel:
     "moz-src:///browser/components/aiwindow/ui/modules/MonitorPanel.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
+  SmartActionsMenu:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsMenu.sys.mjs",
   console: () =>
     console.createInstance({
       logModule: "SmartActionsToolbar",
@@ -62,12 +71,24 @@ const lazy = XPCOMUtils.declareLazy({
     pref: "browser.smartwindow.actionsToolbar.enabled",
     onUpdate: () => SmartActionsToolbar.updateAll(),
   },
+  // Off shows only the model's suggestions, which then can offer the features
+  // local actions would.
+  showLocalActions: {
+    pref: "browser.smartwindow.actionsToolbar.localActions",
+    onUpdate: () => SmartActionsToolbar.updateAll(),
+  },
   // Template for the selected chat model, which answers with JSON actions that
   // each have a type, a label and an optional detail. Empty uses the sidebar
   // conversation starters instead.
   // TODO: Bug 2093449 - review the page content the default prompt includes
   prompt: {
     pref: "browser.smartwindow.actionsToolbar.prompt",
+    onUpdate: forgetSuggestions,
+  },
+  // Comma-separated placeholders the prompt leaves empty, to compare what the
+  // model suggests from less of the page.
+  skipPlaceholders: {
+    pref: "browser.smartwindow.actionsToolbar.skipPlaceholders",
     onUpdate: forgetSuggestions,
   },
   // How long a new page stays before asking on its own, so pages left right
@@ -253,7 +274,11 @@ function backToResultsAction(win) {
  *   jumping to the steps of a recipe or how-to.
  */
 function localActions(win) {
+  // Read either way, for the debugging details.
   const info = pageInfo(win.gBrowser.selectedBrowser, redrawWindow);
+  if (!lazy.showLocalActions) {
+    return [];
+  }
   return [
     backToResultsAction(win),
     smartPageAction(win, info),
@@ -262,7 +287,9 @@ function localActions(win) {
       ...jumpAction(win, undefined, info.steps),
       l10nId: KINDS[info.kind].jump,
     },
-  ].filter(Boolean);
+  ]
+    .filter(Boolean)
+    .map(action => ({ ...action, source: "local" }));
 }
 
 /**
@@ -298,16 +325,18 @@ function contextKey(win) {
 /**
  * @param {ChromeWindow} win
  * @param {AbortSignal} signal
+ * @param {SuggestionRequest} request - Records what was sent and answered.
  * @returns {Promise<Suggestion[]>}
  */
-async function requestSuggestions(win, signal) {
+async function requestSuggestions(win, signal, request) {
   const suggestions = lazy.prompt
     ? await lazy.generateFromPrompt(
         win,
         lazy.prompt,
         suggestionTypes(win, localActions(win)),
         lazy.actionCount,
-        signal
+        signal,
+        request
       )
     : (
         await lazy.generateConversationStartersSidebar(
@@ -346,9 +375,14 @@ async function suggest(win, state, delayMs = 0) {
     }
   }
   /** @type {SuggestionRequest} */
-  const request = {};
+  const request = {
+    // Read before asking, which is also what makes changing them forget the
+    // suggestions: a lazy pref only watches for changes once it's read.
+    settings: { skipPlaceholders: lazy.skipPlaceholders },
+  };
+  const start = ChromeUtils.now();
   try {
-    request.suggestions = await requestSuggestions(win, signal);
+    request.suggestions = await requestSuggestions(win, signal, request);
   } catch (error) {
     if (!signal.aborted) {
       lazy.console.error("Failed to suggest smart actions:", error);
@@ -358,6 +392,7 @@ async function suggest(win, state, delayMs = 0) {
   if (signal.aborted) {
     return;
   }
+  request.durationMs = Math.round(ChromeUtils.now() - start);
   state.loadingPage = null;
   // Kept after a failure too, so the button offers to ask again.
   state.requests.delete(page);
@@ -388,9 +423,16 @@ function suggestionActions(win, state, local) {
   );
   if (suggestions?.length) {
     // Built for the page shown now, so the title has had time to load.
-    return suggestions.map(({ type, label, detail }) =>
-      ACTION_TYPES[type].build(win, label, detail?.trim() || label)
-    );
+    return suggestions.map(suggestion => ({
+      ...ACTION_TYPES[suggestion.type].build(
+        win,
+        suggestion.label,
+        suggestion.detail?.trim() || suggestion.label
+      ),
+      type: suggestion.type,
+      source: "model",
+      suggestion,
+    }));
   }
   const loading = state.loadingPage == state.page;
   let l10nId = "smart-actions-suggest";
@@ -466,6 +508,7 @@ function render(win, actions) {
     toolbar.setAttribute("fullscreentoolbar", "true");
     doc.l10n.setAttributes(toolbar, "smart-actions-toolbar");
     doc.getElementById("nav-bar").after(toolbar);
+    toolbar.setAttribute("context", lazy.SmartActionsMenu.create(doc).id);
   }
   toolbar.hidden = !actions.length;
 
@@ -627,5 +670,52 @@ export const SmartActionsToolbar = {
     const local = localActions(win);
     const suggested = suggestionActions(win, state, local);
     render(win, [...local, ...suggested.slice(0, lazy.actionCount)]);
+  },
+
+  /**
+   * Asks the model for the page's suggestions again, even while it answers.
+   *
+   * @param {ChromeWindow} win
+   */
+  suggestAgain(win) {
+    const state = windowStates.get(win);
+    if (state?.page) {
+      state.controller?.abort();
+      suggest(win, state);
+    }
+  },
+
+  /**
+   * @param {ChromeWindow} win
+   * @returns {object} What the toolbar shows for the page and why, to share
+   *   when trying out suggestions, without the page text the prompt read.
+   *   Changing the prompt or what it leaves out drops the requests, so those
+   *   prefs are the ones the request used.
+   */
+  debugDetails(win) {
+    const state = windowStates.get(win);
+    const toolbar = win.document.getElementById(TOOLBAR_ID);
+    const request = state?.requests.get(state.page);
+    return {
+      page: state?.page,
+      pageInfo: pageInfo(win.gBrowser.selectedBrowser, redrawWindow),
+      actions: [...(toolbar?.children ?? [])].map(button => ({
+        source: button.smartAction.source,
+        type: button.smartAction.type,
+        label: button.label,
+      })),
+      // The answer has the suggestions.
+      request: request && { ...request, suggestions: undefined },
+      prefs: {
+        autoSuggest: lazy.autoSuggest,
+        localActions: lazy.showLocalActions,
+        actionCount: lazy.actionCount,
+        prompt: Services.prefs.prefHasUserValue(
+          "browser.smartwindow.actionsToolbar.prompt"
+        )
+          ? lazy.prompt
+          : "default",
+      },
+    };
   },
 };
