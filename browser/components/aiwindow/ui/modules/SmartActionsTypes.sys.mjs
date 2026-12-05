@@ -13,10 +13,12 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
 /**
  * @typedef {object} ToolbarAction
- * @property {string} label - Button text.
+ * @property {string} [label] - Button text from a model.
+ * @property {string} [l10nId] - Fluent id giving the button its label and
+ *   tooltip, used instead of label.
  * @property {string} iconSrc - Icon shown before the label.
- * @property {() => Promise<void>} run - Called on click. The button stays
- *   disabled until it settles.
+ * @property {() => ?Promise<void>} run - Called on click, and not again until
+ *   a returned promise settles.
  */
 
 const lazy = XPCOMUtils.declareLazy({

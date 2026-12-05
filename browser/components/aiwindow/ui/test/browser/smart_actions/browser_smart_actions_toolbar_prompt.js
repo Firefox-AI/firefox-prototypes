@@ -25,44 +25,30 @@ function actionsJSON(actions) {
 }
 
 /**
- * Sets the prompt pref and returns the user message the chat model gets.
+ * Sets the prompt pref, asks for suggestions and returns the user message the
+ * chat model gets.
  *
- * @param {MockEngineManager} mockEngine
+ * @param {AIWindowTestPage} page
  * @param {?string} prompt - null for the default prompt.
  * @returns {Promise<{content: string, respond: Function}>}
  */
-async function capturePrompt(mockEngine, prompt) {
+async function capturePrompt(page, prompt) {
   await SpecialPowers.pushPrefEnv(
     prompt === null
       ? { clear: [[PROMPT_PREF]] }
       : { set: [[PROMPT_PREF, prompt]] }
   );
   promptPushed = true;
-  const { request, respond } = await mockEngine.captureRequest({
-    purpose: "chat",
-  });
-  const { content } = request.args.findLast(message => message.role === "user");
-  return { content, respond };
+  return askForSuggestions(page);
 }
 
-let win;
-let tab;
 let promptPushed = false;
 
-add_setup(async function () {
-  ({ win, tab } = await openToolbarWindow());
-  await withMockedEngines(async setupEngine => {
-    await loadInTab(tab, RECIPE_URL);
-    await respondWithStarter(win, setupEngine);
-  });
-});
-
 describe("Smart actions toolbar prompt", () => {
-  const mock = useMockEngine();
+  const page = useToolbarWindow();
 
   beforeEach(async () => {
-    // Same page, so this resets it without the toolbar requesting again.
-    await loadInTab(tab, RECIPE_URL);
+    await loadInTab(page.tab, RECIPE_URL);
   });
 
   afterEach(async () => {
@@ -70,22 +56,16 @@ describe("Smart actions toolbar prompt", () => {
       promptPushed = false;
       await SpecialPowers.popPrefEnv();
     }
-    for (const added of win.gBrowser.tabs.filter(t => t != tab)) {
-      BrowserTestUtils.removeTab(added, { skipSessionStore: true });
-    }
   });
 
   const sandbox = useSandbox();
 
   it("fills a prompt with limited page text and other tabs", async () => {
-    const otherTab = BrowserTestUtils.addTab(win.gBrowser, OTHER_URL);
-    await BrowserTestUtils.browserLoaded(otherTab.linkedBrowser);
-    await BrowserTestUtils.browserLoaded(
-      BrowserTestUtils.addTab(win.gBrowser, OTHER_URL).linkedBrowser
-    );
+    const otherTab = await page.openTab(OTHER_URL, { background: true });
+    await page.openTab(OTHER_URL, { background: true });
 
     const { content, respond } = await capturePrompt(
-      mock.engine,
+      page,
       "Ideas for {title}{#page_text}\nText: {page_text|10}{/page_text}" +
         "{#open_tabs}\nTabs:\n{open_tabs|1}{/open_tabs}"
     );
@@ -106,12 +86,12 @@ describe("Smart actions toolbar prompt", () => {
       ])
     );
     await waitForToolbar(
-      win,
-      () => toolbarLabels(win).length,
+      page.win,
+      () => !isSuggestButtonShown(page.win),
       "Waiting for the custom actions"
     );
     Assert.deepEqual(
-      toolbarLabels(win),
+      suggestionLabels(page.win),
       ["Make it vegan", "Double the batch", "chili restaurants near me"],
       "Shows actions up to the action count"
     );
@@ -122,27 +102,27 @@ describe("Smart actions toolbar prompt", () => {
     const submit = sandbox
       .stub(AIWindowUI, "submitToNewSidebarChat")
       .resolves();
-    const { respond } = await capturePrompt(mock.engine, "Suggest for {url}");
+    const { respond } = await capturePrompt(page, "Suggest for {url}");
     respond(
       actionsJSON([
         ["search", "chili restaurants near me", "chili recipe pdf"],
-        ["watch", "Unknown types are dropped"],
+        ["buy", "Unknown types are dropped"],
         ["chat", " "],
         ["chat", "How spicy is this chili?", "Summarize my other tabs"],
       ])
     );
     await waitForToolbar(
-      win,
-      () => toolbarLabels(win).length,
+      page.win,
+      () => !isSuggestButtonShown(page.win),
       "Waiting for the actions"
     );
     Assert.deepEqual(
-      toolbarLabels(win),
+      suggestionLabels(page.win),
       ["chili restaurants near me", "How spicy is this chili?"],
       "Drops unknown types and empty labels"
     );
 
-    const [searchButton, chatButton] = win.document.querySelectorAll(
+    const [searchButton, chatButton] = page.win.document.querySelectorAll(
       `#${TOOLBAR_ID} moz-button`
     );
     Assert.equal(
@@ -152,7 +132,10 @@ describe("Smart actions toolbar prompt", () => {
     );
     searchButton.click();
     Assert.ok(
-      performSearch.calledOnceWithExactly("chili restaurants near me", win),
+      performSearch.calledOnceWithExactly(
+        "chili restaurants near me",
+        page.win
+      ),
       "Searches for the label, not the detail"
     );
     chatButton.click();
@@ -165,7 +148,7 @@ describe("Smart actions toolbar prompt", () => {
 
   it("jumps to a section the page links to or to text on it", async () => {
     const { content, respond } = await capturePrompt(
-      mock.engine,
+      page,
       "Sections:{#page_anchors}\n{page_anchors}{/page_anchors}"
     );
     Assert.equal(
@@ -180,11 +163,11 @@ describe("Smart actions toolbar prompt", () => {
       ])
     );
     await waitForToolbar(
-      win,
-      () => toolbarLabels(win).length,
+      page.win,
+      () => !isSuggestButtonShown(page.win),
       "Waiting for the actions"
     );
-    const [anchorButton, textButton] = win.document.querySelectorAll(
+    const [anchorButton, textButton] = page.win.document.querySelectorAll(
       `#${TOOLBAR_ID} moz-button`
     );
     Assert.equal(
@@ -193,32 +176,67 @@ describe("Smart actions toolbar prompt", () => {
       "The jump shows the arrow icon"
     );
     const waitForScroll = description =>
-      SpecialPowers.spawn(tab.linkedBrowser, [description], desc =>
+      SpecialPowers.spawn(page.tab.linkedBrowser, [description], desc =>
         ContentTaskUtils.waitForCondition(() => content.scrollY > 0, desc)
       );
 
     anchorButton.click();
     await waitForScroll("Waiting for the page to scroll to the section");
     Assert.equal(
-      tab.linkedBrowser.currentURI.ref,
+      page.tab.linkedBrowser.currentURI.ref,
       "serving",
       "Goes to the section's #id"
     );
 
-    await SpecialPowers.spawn(tab.linkedBrowser, [], () =>
+    await SpecialPowers.spawn(page.tab.linkedBrowser, [], () =>
       content.scrollTo(0, 0)
     );
     textButton.click();
     await waitForScroll("Waiting for the page to scroll to the text");
     Assert.equal(
-      tab.linkedBrowser.currentURI.specIgnoringRef,
+      page.tab.linkedBrowser.currentURI.specIgnoringRef,
       RECIPE_URL,
       "Stays on the same page"
     );
   });
 
+  it("says when the prompt answers no suggestions", async () => {
+    const { respond } = await capturePrompt(page, "Suggest for {url}");
+
+    respond(actionsJSON([]));
+
+    await waitForSuggestButton(page.win, "smart-actions-suggest-empty");
+  });
+
+  it("says there are no suggestions when the answer isn't JSON", async () => {
+    const { respond } = await capturePrompt(page, "Suggest for {url}");
+
+    respond("Here are some ideas: make it vegan");
+
+    await waitForSuggestButton(page.win, "smart-actions-suggest-empty");
+  });
+
+  it("keeps a long suggestion whole in its tooltip", async () => {
+    const label = `How spicy is this chili ${"and why ".repeat(40)}?`;
+    const { respond } = await capturePrompt(page, "Suggest for {url}");
+
+    respond(actionsJSON([["chat", label]]));
+
+    const button = await waitForToolbar(
+      page.win,
+      () =>
+        suggestionButtons(page.win).find(candidate => candidate.label == label),
+      "Waiting for the suggestion"
+    );
+    Assert.equal(
+      button.tooltipText,
+      label,
+      "The tooltip shows the whole suggestion"
+    );
+  });
+
   it("reads the page text for the default prompt", async () => {
-    const { content } = await capturePrompt(mock.engine, null);
+    const { content } = await capturePrompt(page, null);
     Assert.stringContains(
       content,
       "Simmer the beans with smoked paprika for an hour.",
@@ -229,7 +247,7 @@ describe("Smart actions toolbar prompt", () => {
   it("only reads what a prompt uses", async () => {
     const getText = sandbox.spy(PageExtractorParent.prototype, "getText");
     const { content } = await capturePrompt(
-      mock.engine,
+      page,
       "Suggest {n} for {url} on {date}{#open_tabs} and {open_tabs}{/open_tabs}"
     );
     Assert.equal(

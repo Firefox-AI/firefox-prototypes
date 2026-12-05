@@ -567,7 +567,21 @@ ai-clarifying-question-close =
 
 smart-actions-toolbar =
     .aria-label = Smart actions
-smart-actions-loading = Looking at this page…
+
+## The button that asks the assistant to suggest what to do next. Clicking it
+## sends the page to the assistant, so the label says it reads the page.
+
+smart-actions-suggest =
+    .label = Read page and suggest
+    .tooltiptext = { -smart-window-brand-name } reads this page to suggest what to do next
+smart-actions-suggest-loading =
+    .label = Reading this page…
+smart-actions-suggest-error =
+    .label = Couldn’t get suggestions, try again
+    .tooltiptext = { -smart-window-brand-name } reads this page again to suggest what to do next
+smart-actions-suggest-empty =
+    .label = No suggestions for this page
+    .tooltiptext = { -smart-window-brand-name } reads this page again to suggest what to do next
 
 ## Smart Window digest starter dismiss button
 ## Shown on hover over a digest starter pill. Turns off the digest and

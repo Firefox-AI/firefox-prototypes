@@ -26,6 +26,7 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/models/PromptLoader.sys.mjs",
   getLocalIsoTime:
     "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs",
+  JsonSchema: "resource://gre/modules/JsonSchema.sys.mjs",
   makeJSONSchemaBlob:
     "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
   MODEL_FEATURES: "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
@@ -34,7 +35,22 @@ const lazy = XPCOMUtils.declareLazy({
   renderPrompt: "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
   sanitizeUntrustedContent:
     "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs",
+  suggestionValidator: () => new lazy.JsonSchema.Validator(SUGGESTION_SCHEMA),
 });
+
+/**
+ * One suggestion the model answers with, which runs only as one of the types
+ * the toolbar can show.
+ */
+const SUGGESTION_SCHEMA = {
+  type: "object",
+  properties: {
+    type: { type: "string" },
+    label: { type: "string" },
+    detail: { type: "string" },
+  },
+  required: ["type", "label"],
+};
 
 /**
  * Readers for the placeholders a prompt can use, run in this order. Only the
@@ -137,13 +153,11 @@ export async function generateFromPrompt(win, prompt, types, count, signal) {
           actions: {
             type: "array",
             items: {
-              type: "object",
+              ...SUGGESTION_SCHEMA,
               properties: {
+                ...SUGGESTION_SCHEMA.properties,
                 type: { type: "string", enum: types },
-                label: { type: "string" },
-                detail: { type: "string" },
               },
-              required: ["type", "label"],
             },
           },
         },
@@ -155,8 +169,8 @@ export async function generateFromPrompt(win, prompt, types, count, signal) {
   return Array.isArray(actions)
     ? actions.filter(
         action =>
-          types.includes(action?.type) &&
-          typeof action.label == "string" &&
+          lazy.suggestionValidator.validate(action).valid &&
+          types.includes(action.type) &&
           action.label.trim()
       )
     : [];
