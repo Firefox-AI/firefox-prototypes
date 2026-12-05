@@ -568,6 +568,82 @@ ai-clarifying-question-close =
 smart-actions-toolbar =
     .aria-label = Smart actions
 
+## Page actions that start a task watching the page for changes. Each
+## -condition message fills in what the task's form watches for.
+## Variables:
+##   $price (String) - The page's price in the user's locale, like "$129"
+
+smart-actions-watch-product =
+    .label = Watch this product
+    .tooltiptext = Create a task that checks this product for changes, like a lower price
+smart-actions-watch-product-condition = The price drops
+smart-actions-watch-price =
+    .label = Watch for a drop below { $price }
+    .tooltiptext = Create a task that checks this product for a lower price
+smart-actions-watch-price-condition = The price drops below { $price }
+smart-actions-watch-restock =
+    .label = Tell me when it’s back
+    .tooltiptext = Create a task that checks this product for when it’s back in stock
+smart-actions-watch-restock-condition = It’s back in stock
+smart-actions-watch-trip-price =
+    .label = Watch for a drop below { $price }
+    .tooltiptext = Create a task that checks this trip for a lower price or new dates
+smart-actions-watch-trip-price-condition = The price drops below { $price } or new dates open
+smart-actions-watch-stay =
+    .label = Watch this stay
+    .tooltiptext = Create a task that checks this place to stay for a lower price
+smart-actions-watch-stay-condition = The price for these dates drops
+smart-actions-watch-event =
+    .label = Watch this event
+    .tooltiptext = Create a task that checks this event for changes, like new dates or tickets
+smart-actions-watch-event-condition = The dates, tickets or place change
+smart-actions-watch-live =
+    .label = Watch for updates
+    .tooltiptext = Create a task that checks this story for new updates
+smart-actions-watch-live-condition = There’s a new update
+smart-actions-watch-profile =
+    .label = Watch for new activity
+    .tooltiptext = Create a task that checks this profile for new posts or projects
+smart-actions-watch-profile-condition = They post or publish something new
+
+## Page actions that create a Smart Page.
+
+# Variables:
+#   $count (Number) - Number of open tabs about the same kind of thing, like
+#   products or recipes, that the page compares, at least 2
+smart-actions-compare =
+    .label =
+        { $count ->
+           *[other] Compare { $count } similar tabs
+        }
+    .tooltiptext = Create a { -smart-page-brand-name } comparing your open tabs like this one
+# Shown with exactly one other open tab like this one.
+# Variables:
+#   $name (String) - That tab's brand as its page declares it, like "Gazelle".
+#   Otherwise the first word of the other product's name, like "Ultimate", or
+#   its site, like "amazon.com".
+smart-actions-compare-with =
+    .label = Compare with { $name }
+    .tooltiptext = Create a { -smart-page-brand-name } comparing this page with your { $name } tab
+smart-actions-smart-page-recipe =
+    .label = Make a recipe { -smart-page-brand-name }
+    .tooltiptext = Create a { -smart-page-brand-name } from this recipe
+smart-actions-smart-page-trip =
+    .label = Plan this trip in a { -smart-page-brand-name }
+    .tooltiptext = Create a { -smart-page-brand-name } from this trip’s itinerary
+
+## Page actions that move around the page or its history.
+
+smart-actions-jump-recipe =
+    .label = Jump to the recipe
+    .tooltiptext = Scroll to this recipe’s steps
+smart-actions-jump-steps =
+    .label = Jump to the steps
+    .tooltiptext = Scroll to the first step
+smart-actions-back-to-results =
+    .label = Back to results
+    .tooltiptext = Go back to the search results this page came from
+
 ## The button that asks the assistant to suggest what to do next. Clicking it
 ## sends the page to the assistant, so the label says it reads the page.
 

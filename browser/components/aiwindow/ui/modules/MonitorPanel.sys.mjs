@@ -84,8 +84,10 @@ export const MonitorPanel = {
    * Open the panel straight to the create form.
    *
    * @param {ChromeWindow} win
+   * @param {object} [options]
+   * @param {string} [options.condition] What the form suggests watching for.
    */
-  showCreateForm(win) {
+  showCreateForm(win, { condition } = {}) {
     const doc = win?.document;
     if (!doc) {
       return;
@@ -93,19 +95,21 @@ export const MonitorPanel = {
 
     const existing = this._getOpenPanel(doc);
     if (existing) {
-      this._openCreateView(existing, win);
+      this._openCreateView(existing, win, condition);
       return;
     }
 
-    this.showMonitorPanel(win, { create: true });
+    this.showMonitorPanel(win, { create: true, condition });
   },
 
   /**
    * @param {ChromeWindow} win
    * @param {object} [options]
    * @param {boolean} [options.create] Open straight to the create form.
+   * @param {string} [options.condition] What the create form suggests
+   *   watching for.
    */
-  showMonitorPanel(win, { create = false } = {}) {
+  showMonitorPanel(win, { create = false, condition } = {}) {
     const doc = win.document;
     const button = doc.getElementById(lazy.MONITOR_WIDGET_ID);
     const popupSet = doc.getElementById("mainPopupSet");
@@ -136,7 +140,7 @@ export const MonitorPanel = {
         lazy.MONITOR_AGENTS_CHANGED_TOPIC
       );
       if (create) {
-        this._openCreateView(panel, win);
+        this._openCreateView(panel, win, condition);
       }
     };
     panel.addEventListener("popupshown", onPopupShown, { once: true });
@@ -346,8 +350,8 @@ export const MonitorPanel = {
 
   // Switching to the create view while the list is already showing animates
   // the form sliding in.
-  _openCreateView(panel, win) {
-    panel._contents.agent = { url: this._watchableUrl(win) };
+  _openCreateView(panel, win, condition) {
+    panel._contents.agent = { url: this._watchableUrl(win), condition };
     this._setView(panel, "create");
   },
 

@@ -9,6 +9,9 @@ Services.scriptloader.loadSubScript(
   this
 );
 
+const { MonitorPanel } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/aiwindow/ui/modules/MonitorPanel.sys.mjs"
+);
 const TOOLBAR_PREF = "browser.smartwindow.actionsToolbar.enabled";
 const PROMPT_PREF = "browser.smartwindow.actionsToolbar.prompt";
 const AUTO_SUGGEST_PREF = "browser.smartwindow.actionsToolbar.autoSuggest";
@@ -174,4 +177,104 @@ function loadInTab(tab, uriString) {
     browser: tab.linkedBrowser,
     uriString,
   });
+}
+
+const KIND_PAGE_URL =
+  getRootDirectory(gTestPath).replace(
+    "chrome://mochitests/content",
+    "https://example.com"
+  ) + "smart_actions_page.sjs";
+const SUGGEST = ["smart-actions-suggest"];
+
+/**
+ * Shares one Smart Window as `useToolbarWindow()` does, with the Smart Window
+ * features the toolbar can offer enabled before it opens.
+ *
+ * @returns {AIWindowTestPage} As for `useToolbarWindow()`.
+ */
+function useFeaturesWindow() {
+  useFilePrefs([
+    ["browser.smartwindow.aitab.enabled", true],
+    ["browser.smartwindow.agent.enabled", true],
+    ["browser.smartwindow.agent.toolbar.enabled", true],
+    [
+      "browser.smartwindow.agent.supportedRegions",
+      JSON.stringify([["US", ["en-*"]]]),
+    ],
+  ]);
+  const page = useToolbarWindow();
+  // Watch actions need the Tasks button, which depends on the region.
+  useHomeRegion("US");
+  beforeEach(() => {
+    AIWindowToolbarButtons.updateMonitorRegistration();
+  });
+  add_setup(() => {
+    registerCleanupFunction(() => {
+      AIWindowToolbarButtons.updateMonitorRegistration();
+    });
+  });
+  return page;
+}
+
+/**
+ * @param {string} kind - What the page declares, see smart_actions_page.sjs.
+ * @returns {string}
+ */
+function kindUrl(kind) {
+  return `${KIND_PAGE_URL}?kind=${kind}`;
+}
+
+/**
+ * @param {ChromeWindow} win
+ * @returns {Array<string|Array>} The Fluent id of each button, with its
+ *   arguments when it has any.
+ */
+function toolbarIds(win) {
+  return [...win.document.querySelectorAll(`#${TOOLBAR_ID} moz-button`)].map(
+    button => {
+      const { id, args } = win.document.l10n.getAttributes(button);
+      return args ? [id, args] : id;
+    }
+  );
+}
+
+/**
+ * Waits for the toolbar to show these actions before the suggest button.
+ *
+ * @param {ChromeWindow} win
+ * @param {Array<string|Array>} ids - Fluent ids, with arguments where the
+ *   action has any.
+ */
+async function waitForLocalActions(win, ids) {
+  const expected = JSON.stringify([...ids, ...SUGGEST]);
+  await waitForToolbar(
+    win,
+    () => JSON.stringify(toolbarIds(win)) == expected,
+    `Waiting for ${expected}`
+  ).catch(error => {
+    Assert.deepEqual(toolbarIds(win), [...ids, ...SUGGEST]);
+    throw error;
+  });
+}
+
+/**
+ * Reads the page's metadata after the toolbar has, since reads wait for the
+ * page in the order they are asked for.
+ *
+ * @param {MozTabbrowserTab} tab
+ */
+async function readMetadata(tab) {
+  await tab.linkedBrowser.browsingContext.currentWindowGlobal
+    .getActor("PageExtractor")
+    .getStructuredMetadata();
+}
+
+/**
+ * @param {ChromeWindow} win
+ * @param {string} l10nId - Which action's button to click.
+ */
+function clickAction(win, l10nId) {
+  win.document
+    .querySelector(`#${TOOLBAR_ID} moz-button[data-l10n-id="${l10nId}"]`)
+    .click();
 }

@@ -55,10 +55,12 @@ const SUGGESTION_SCHEMA = {
 /**
  * Readers for the placeholders a prompt can use, run in this order. Only the
  * ones the prompt uses are read. {page_text|10000} keeps that many characters,
- * {page_anchors|10} that many #ids the page links to on itself and
- * {open_tabs|5} that many tabs. A {#key}...{/key} section is dropped when that
- * value is empty. Page text goes first since it waits for the page to load, so
- * the title read after it is the loaded one.
+ * {page_anchors|10} that many #ids the page links to on itself,
+ * {page_metadata|4000} that many characters of the JSON-LD and meta tags the
+ * page declares and {open_tabs|5} that many tabs. A {#key}...{/key} section is
+ * dropped when that value is empty, like {#can_watch}, which is set only when
+ * the model can suggest watching. Page text goes first since it waits for the
+ * page to load, so the title read after it is the loaded one.
  *
  * @type {Record<
  *   string,
@@ -83,6 +85,26 @@ const PROMPT_VALUES = {
     }
     return [...anchors].slice(0, limit).join("\n");
   },
+  page_metadata: async (win, limit) => {
+    const metadata =
+      await win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal
+        ?.getActor("PageExtractor")
+        .getStructuredMetadata()
+        // Like a page that navigated away, which has nothing to add.
+        .catch(() => null);
+    if (!metadata) {
+      return "";
+    }
+    return [
+      ...metadata.jsonLd.map(block => JSON.stringify(block)),
+      // One line each, so a value can't pass for another entry.
+      ...metadata.metaTags.map(
+        ({ name, value }) => `${name}: ${value.replace(/\s+/g, " ")}`
+      ),
+    ]
+      .join("\n")
+      .slice(0, limit);
+  },
   title: win => lazy.sanitizeUntrustedContent(win.gBrowser.selectedTab.label),
   url: win => win.gBrowser.currentURI.specIgnoringRef,
   open_tabs: (win, limit) =>
@@ -96,8 +118,9 @@ const PROMPT_VALUES = {
       .map(tab => `- ${lazy.sanitizeUntrustedContent(tab.label)}`)
       .join("\n"),
   locale: () => Services.locale.appLocale,
-  // The local date, like the chat's.
-  date: () => lazy.getLocalIsoTime()?.slice(0, 10) ?? "",
+  // The local time, like the chat's, and its timezone, which it doesn't say.
+  time: () =>
+    `${lazy.getLocalIsoTime() ?? ""} ${Intl.DateTimeFormat().resolvedOptions().timeZone}`.trim(),
 };
 
 /**
@@ -107,7 +130,7 @@ const PROMPT_VALUES = {
  * @param {ChromeWindow} win
  * @param {string} prompt - The template, with placeholders PROMPT_VALUES
  *   reads.
- * @param {string[]} types - Types of suggestion the toolbar can show.
+ * @param {string[]} types - Types the model can suggest.
  * @param {number} count - How many to ask for, as {n}.
  * @param {AbortSignal} signal
  * @returns {Promise<Suggestion[]>}
@@ -133,11 +156,18 @@ export async function generateFromPrompt(win, prompt, types, count, signal) {
           removeBoilerplate: true,
           useSimpleText: true,
         }));
-  const values = { n: count };
+  const values = {
+    n: count,
+    ...Object.fromEntries(types.map(type => [`can_${type}`, true])),
+  };
   for (const [key, read] of Object.entries(PROMPT_VALUES)) {
     if (used.has(key)) {
       values[key] = await read(win, used.get(key), readPage);
     }
+  }
+  // A jump needs a section link or the page text to say where it goes.
+  if (!values.page_anchors && !values.page_text) {
+    delete values.can_jump;
   }
   signal.throwIfAborted();
   // TODO: Bug 2092649 - proper prompt feature instead of pref and chat model
