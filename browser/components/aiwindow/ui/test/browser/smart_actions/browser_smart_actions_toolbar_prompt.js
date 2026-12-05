@@ -3,6 +3,10 @@
 
 "use strict";
 
+const { getLocalIsoTime } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs"
+);
+
 const RECIPE_URL =
   getRootDirectory(gTestPath).replace(
     "chrome://mochitests/content",
@@ -230,7 +234,7 @@ describe("Smart actions toolbar prompt", () => {
     );
     Assert.equal(
       content,
-      `Suggest 3 for ${RECIPE_URL} on ${new Date().toISOString().slice(0, 10)}`,
+      `Suggest 3 for ${RECIPE_URL} on ${getLocalIsoTime().slice(0, 10)}`,
       "Drops the empty open tabs section"
     );
     Assert.ok(getText.notCalled, "Doesn't read the page text");

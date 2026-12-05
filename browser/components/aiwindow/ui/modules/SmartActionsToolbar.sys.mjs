@@ -9,44 +9,22 @@
  */
 
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
+import { ACTION_TYPES } from "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsTypes.sys.mjs";
+
+/**
+ * @import { Suggestion } from "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs"
+ * @import { ToolbarAction } from "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsTypes.sys.mjs"
+ */
 
 const TOOLBAR_ID = "smart-actions-toolbar";
-
-/**
- * @typedef {object} Suggestion
- * @property {string} type - Key of ACTION_TYPES.
- * @property {string} label - Button text.
- * @property {string} [detail] - Extra input for types that need more than
- *   the label, like a monitor condition.
- */
-
-/**
- * @typedef {object} ToolbarAction
- * @property {string} label - Button text.
- * @property {string} iconSrc - Icon shown before the label.
- * @property {() => Promise<void>} run - Called on click. The button stays
- *   disabled until it settles.
- */
 
 const lazy = XPCOMUtils.declareLazy({
   AIWindow:
     "moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs",
-  AIWindowUI:
-    "moz-src:///browser/components/aiwindow/ui/modules/AIWindowUI.sys.mjs",
-  AuthProvider:
-    "moz-src:///browser/components/aiwindow/models/AuthProvider.sys.mjs",
-  buildConversation:
-    "moz-src:///browser/components/aiwindow/models/PromptLoader.sys.mjs",
   generateConversationStartersSidebar:
     "moz-src:///browser/components/aiwindow/models/ConversationSuggestions.sys.mjs",
-  makeJSONSchemaBlob:
-    "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
-  MODEL_FEATURES: "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
-  parseAndExtractJSON:
-    "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
-  renderPrompt: "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
-  sanitizeUntrustedContent:
-    "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs",
+  generateFromPrompt:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs",
   actionCount: { pref: "browser.smartwindow.actionsToolbar.actionCount" },
   enabled: {
     pref: "browser.smartwindow.actionsToolbar.enabled",
@@ -76,130 +54,6 @@ const windowStates = new WeakMap();
  * @type {WeakMap<ChromeWindow, ?string>}
  */
 let loadedKeys = new WeakMap();
-
-/**
- * Builds the toolbar action for each type of suggestion. Types that can run
- * their label ignore the detail, so a generated detail can't make a button do
- * something other than what it says.
- *
- * @type {Record<
- *   string,
- *   (win: ChromeWindow, label: string, detail: string) => ToolbarAction
- * >}
- */
-const ACTION_TYPES = {
-  chat: chatAction,
-  jump: jumpAction,
-  search: searchAction,
-};
-
-/**
- * @param {ChromeWindow} win
- * @param {string} label - Button text, also the message sent.
- * @returns {ToolbarAction} Starts a sidebar chat about this page.
- */
-function chatAction(win, label) {
-  const url = win.gBrowser.currentURI.spec;
-  return {
-    label,
-    iconSrc: "chrome://browser/content/aiwindow/assets/ask-icon.svg",
-    run: () =>
-      lazy.AIWindowUI.submitToNewSidebarChat(win, {
-        text: label,
-        submitType: "toolbar",
-        contextMentions: [
-          { type: "currentTab", url, label: win.gBrowser.selectedTab.label },
-        ],
-        contextPageUrl: URL.parse(url),
-      }),
-  };
-}
-
-/**
- * @param {ChromeWindow} win
- * @param {string} label - Button text.
- * @param {string} text - The #id of a section the page links to, or text on
- *   the page to scroll to and highlight.
- * @returns {ToolbarAction} Scrolls to that part of the page.
- */
-function jumpAction(win, label, text) {
-  const fragment = text.startsWith("#")
-    ? text
-    : `#:~:text=${encodeURIComponent(text.replace(/\s+/g, " ")).replace(/-/g, "%2D")}`;
-  return {
-    label,
-    iconSrc: "chrome://global/skin/icons/arrow-down.svg",
-    run: () => {
-      const browser = win.gBrowser.selectedBrowser;
-      browser.loadURI(
-        Services.io.newURI(win.gBrowser.currentURI.specIgnoringRef + fragment),
-        { triggeringPrincipal: browser.contentPrincipal }
-      );
-    },
-  };
-}
-
-/**
- * @param {ChromeWindow} win
- * @param {string} label - Button text, also the search terms.
- * @returns {ToolbarAction} Searches with the default engine.
- */
-function searchAction(win, label) {
-  return {
-    label,
-    iconSrc: "chrome://global/skin/icons/search-glass.svg",
-    // TODO: Bug 2092650 - proper search access point instead of the assistant
-    run: () => lazy.AIWindow.performSearch(label, win),
-  };
-}
-
-/**
- * Readers for the placeholders a prompt can use, run in this order. Only the
- * ones the prompt uses are read. {page_text|10000} keeps that many characters,
- * {page_anchors|10} that many #ids the page links to on itself and
- * {open_tabs|5} that many tabs. A {#key}...{/key} section is dropped when that
- * value is empty. Page text goes first since it waits for the page to load, so
- * the title read after it is the loaded one.
- *
- * @type {Record<
- *   string,
- *   (
- *     win: ChromeWindow,
- *     limit: number | undefined,
- *     readPage: (sufficientLength?: number) => Promise<?object>
- *   ) => string | number | Promise<string>
- * >}
- */
-const PROMPT_VALUES = {
-  page_text: async (win, limit, readPage) =>
-    (await readPage(limit))?.text.slice(0, limit) ?? "",
-  page_anchors: async (win, limit, readPage) => {
-    const page = win.gBrowser.currentURI.specIgnoringRef;
-    const anchors = new Set();
-    for (const href of (await readPage())?.links ?? []) {
-      const url = URL.parse(href);
-      if (url?.hash.length > 1 && url.href.slice(0, -url.hash.length) == page) {
-        anchors.add(url.hash);
-      }
-    }
-    return [...anchors].slice(0, limit).join("\n");
-  },
-  title: win => lazy.sanitizeUntrustedContent(win.gBrowser.selectedTab.label),
-  url: win => win.gBrowser.currentURI.specIgnoringRef,
-  open_tabs: (win, limit) =>
-    win.gBrowser.tabs
-      .filter(tab => {
-        const uri = tab.linkedBrowser.currentURI;
-        return !tab.selected && (uri.schemeIs("http") || uri.schemeIs("https"));
-      })
-      .sort((a, b) => b.lastAccessed - a.lastAccessed)
-      .slice(0, limit)
-      .map(tab => `- ${lazy.sanitizeUntrustedContent(tab.label)}`)
-      .join("\n"),
-  n: () => lazy.actionCount,
-  locale: () => Services.locale.appLocale,
-  date: () => new Date().toISOString().slice(0, 10),
-};
 
 /**
  * @param {ChromeWindow} win
@@ -234,82 +88,17 @@ function contextKey(win) {
 /**
  * @param {ChromeWindow} win
  * @param {AbortSignal} signal
- * @returns {Promise<Suggestion[]>}
- */
-async function generateFromPrompt(win, signal) {
-  // Limit of each placeholder the prompt uses, if it has one.
-  const used = new Map();
-  const template = lazy.prompt.replace(
-    /\{(#?)(\w+)(?:\|(\d+))?\}/g,
-    (_match, section, key, limit) => {
-      used.set(key, limit ? Number(limit) : used.get(key));
-      return `{${section}${key}}`;
-    }
-  );
-  let extraction;
-  const readPage = sufficientLength =>
-    (extraction ??=
-      win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal
-        ?.getActor("PageExtractor")
-        .getText({
-          sufficientLength,
-          cleanWhitespace: true,
-          removeBoilerplate: true,
-          useSimpleText: true,
-        }));
-  const values = {};
-  for (const [key, read] of Object.entries(PROMPT_VALUES)) {
-    if (used.has(key)) {
-      values[key] = await read(win, used.get(key), readPage);
-    }
-  }
-  signal.throwIfAborted();
-  // TODO: Bug 2092649 - proper prompt feature instead of pref and chat model
-  const conversation = await lazy.buildConversation(lazy.MODEL_FEATURES.CHAT);
-  conversation.addUserMessage(lazy.renderPrompt(template, values));
-  const result = await conversation.run({
-    token: await lazy.AuthProvider.getToken(),
-    signal,
-    inferenceParams: {
-      response_format: lazy.makeJSONSchemaBlob("SmartActions", {
-        type: "object",
-        properties: {
-          actions: {
-            type: "array",
-            items: {
-              type: "object",
-              properties: {
-                type: { type: "string", enum: Object.keys(ACTION_TYPES) },
-                label: { type: "string" },
-                detail: { type: "string" },
-              },
-              required: ["type", "label"],
-            },
-          },
-        },
-        required: ["actions"],
-      }),
-    },
-  });
-  const actions = lazy.parseAndExtractJSON(result, {})?.actions;
-  return Array.isArray(actions)
-    ? actions.filter(
-        action =>
-          Object.hasOwn(ACTION_TYPES, action?.type) &&
-          typeof action.label == "string" &&
-          action.label.trim()
-      )
-    : [];
-}
-
-/**
- * @param {ChromeWindow} win
- * @param {AbortSignal} signal
  * @returns {Promise<ToolbarAction[]>}
  */
 async function suggestActions(win, signal) {
   const suggestions = lazy.prompt
-    ? await generateFromPrompt(win, signal)
+    ? await lazy.generateFromPrompt(
+        win,
+        lazy.prompt,
+        Object.keys(ACTION_TYPES),
+        lazy.actionCount,
+        signal
+      )
     : (
         await lazy.generateConversationStartersSidebar(
           [
@@ -328,7 +117,7 @@ async function suggestActions(win, signal) {
   return suggestions
     .slice(0, lazy.actionCount)
     .map(({ type, label, detail }) =>
-      ACTION_TYPES[type](win, label, detail?.trim?.() || label)
+      ACTION_TYPES[type].build(win, label, detail?.trim?.() || label)
     );
 }
 
