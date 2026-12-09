@@ -147,7 +147,10 @@ function searchAction(win, label) {
  *   feature is available and that the local actions don't already offer.
  */
 export function suggestionTypes(win, local) {
-  const shown = new Set(local.map(action => action.type));
+  // A local question leaves room for the model's own.
+  const shown = new Set(
+    local.filter(action => action.type != "chat").map(action => action.type)
+  );
   return Object.keys(ACTION_TYPES).filter(
     type => !shown.has(type) && (ACTION_TYPES[type].available?.(win) ?? true)
   );

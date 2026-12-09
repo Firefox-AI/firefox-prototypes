@@ -31,6 +31,8 @@ import {
  */
 
 const TOOLBAR_ID = "smart-actions-toolbar";
+// How many Smart Page actions a page gets, so other actions still show.
+const MAX_SMART_PAGES = 3;
 
 /**
  * @typedef {object} SuggestionRequest
@@ -65,6 +67,8 @@ const lazy = XPCOMUtils.declareLazy({
       maxLogLevelPref: "browser.smartwindow.actionsToolbar.logLevel",
     }),
   actionCount: { pref: "browser.smartwindow.actionsToolbar.actionCount" },
+  // How many buttons fit with their whole labels.
+  maxButtons: { pref: "browser.smartwindow.actionsToolbar.maxButtons" },
   // Instead of waiting for a click, which sends each new page to the model.
   autoSuggest: { pref: "browser.smartwindow.actionsToolbar.autoSuggest" },
   enabled: {
@@ -181,16 +185,67 @@ function siteName(uri) {
 /**
  * @param {ChromeWindow} win
  * @param {PageInfo} info
+ * @returns {ToolbarAction[]} The Smart Pages to offer for the page: comparing
+ *   it with the other open pages of its kind, then what its kind can make
+ *   from it alone, each with a focus from what the page declares.
+ */
+function smartPageActions(win, info) {
+  const kind = KINDS[info.kind];
+  if (!ACTION_TYPES.smart_page.available(win) || !kind) {
+    return [];
+  }
+  const url = win.gBrowser.currentURI.spec;
+  const pages = (kind.smartPages?.(info) ?? [])
+    .filter(Boolean)
+    .map(([l10nId, l10nArgs]) => ({
+      ...smartPageSuggestion(win),
+      l10nId,
+      l10nArgs,
+      run: async () =>
+        lazy.AIWindow.createAITab(
+          win,
+          [url],
+          "toolbar",
+          await win.document.l10n.formatValue(`${l10nId}-focus`, l10nArgs)
+        ),
+    }));
+  const compare = kind.compare && compareAction(win, info);
+  return [compare, ...pages].filter(Boolean).slice(0, MAX_SMART_PAGES);
+}
+
+/**
+ * @param {ChromeWindow} win
+ * @param {PageInfo} info
+ * @returns {ToolbarAction[]} Questions about the page its kind asks in a new
+ *   sidebar chat, labelled from what the page declares.
+ */
+function chatActions(win, info) {
+  return (KINDS[info.kind]?.chats?.(info) ?? [])
+    .filter(Boolean)
+    .map(([l10nId, l10nArgs]) => ({
+      ...ACTION_TYPES.chat.build(win, ""),
+      type: "chat",
+      label: undefined,
+      l10nId,
+      l10nArgs,
+      run: async () =>
+        ACTION_TYPES.chat
+          .build(
+            win,
+            await win.document.l10n.formatValue(`${l10nId}-message`, l10nArgs)
+          )
+          .run(),
+    }));
+}
+
+/**
+ * @param {ChromeWindow} win
+ * @param {PageInfo} info
  * @returns {?ToolbarAction} Makes a Smart Page comparing this page with the
  *   others of its kind open in the window, naming the one other by its brand,
- *   the first word of its name or its site, whichever first tells them apart,
- *   or from this page alone.
+ *   the first word of its name or its site, whichever first tells them apart.
  */
-function smartPageAction(win, info) {
-  const kind = KINDS[info.kind];
-  if (!ACTION_TYPES.smart_page.available(win) || !kind?.compare) {
-    return null;
-  }
+function compareAction(win, info) {
   const browsers = sameKindBrowsers(win, info.kind);
   const count = lazy.AITab.selectContextUrls(
     browsers.map(browser => browser.currentURI.spec)
@@ -227,9 +282,7 @@ function smartPageAction(win, info) {
         ),
     };
   }
-  return (
-    kind.smartPage && { ...smartPageSuggestion(win), l10nId: kind.smartPage }
-  );
+  return null;
 }
 
 /**
@@ -281,12 +334,13 @@ function localActions(win) {
   }
   return [
     backToResultsAction(win),
-    smartPageAction(win, info),
+    ...smartPageActions(win, info),
     watchAction(win, info),
     info.steps && {
       ...jumpAction(win, undefined, info.steps),
       l10nId: KINDS[info.kind].jump,
     },
+    ...chatActions(win, info),
   ]
     .filter(Boolean)
     .map(action => ({ ...action, source: "local" }));
@@ -667,9 +721,17 @@ export const SmartActionsToolbar = {
       }
       return;
     }
-    const local = localActions(win);
-    const suggested = suggestionActions(win, state, local);
-    render(win, [...local, ...suggested.slice(0, lazy.actionCount)]);
+    const suggested = suggestionActions(win, state, localActions(win)).slice(
+      0,
+      lazy.actionCount
+    );
+    // Local actions come first, leaving room for the suggest button or at
+    // least one suggestion.
+    const local = localActions(win).slice(
+      0,
+      lazy.maxButtons - Math.min(1, suggested.length)
+    );
+    render(win, [...local, ...suggested].slice(0, lazy.maxButtons));
   },
 
   /**

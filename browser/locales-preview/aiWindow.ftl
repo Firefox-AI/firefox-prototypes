@@ -631,6 +631,163 @@ smart-actions-smart-page-recipe =
 smart-actions-smart-page-trip =
     .label = Plan this trip in a { -smart-page-brand-name }
     .tooltiptext = Create a { -smart-page-brand-name } from this trip’s itinerary
+smart-actions-smart-page-recipe-focus = A clear version of this recipe
+smart-actions-smart-page-trip-focus = A plan for this trip, day by day
+
+## Smart Pages made from one page, labelled with what the page declares.
+## Each -focus message tells the { -smart-page-brand-name } what to make.
+## Variables:
+##   $count (Number) - How many of what the label names the page lists
+##   $minutes (Number) - Minutes the page says it takes
+##   $hours (Number) - The same in hours, or 0 when it's under an hour and a half
+##   $servings (Number) - How many the recipe serves
+##   $tools (Number), $supplies (Number) - What a how-to needs
+##   $place (String) - The town a place to stay is in, like "Lisbon"
+##   $venue (String) - Where an event happens, like "Red Rocks"
+##   $days (Number) - Days until an event
+##   $org (String) - Who is hiring, like "Mozilla"
+##   $date (String) - When a job posting closes, like "December 12"
+##   $os (String) - This device's platform: macosx, win or linux
+##   $version (String) - An app's version, like "2.4.1"
+##   $time (String) - When a place closes today, like "10 PM"
+##   $brand (String) - A product's brand
+
+smart-actions-smart-page-shopping-list =
+    .label = Shopping list: { $count } ingredients
+    .tooltiptext = Create a { -smart-page-brand-name } with a shopping list for this recipe
+smart-actions-smart-page-shopping-list-focus = A shopping list of this recipe’s { $count } ingredients, grouped by store section
+smart-actions-smart-page-cook-along =
+    .label =
+        { $hours ->
+            [0] Cook-along: ready in { $minutes } min
+           *[other] Cook-along: ready in { $hours } hours
+        }
+    .tooltiptext = Create a { -smart-page-brand-name } that walks you through cooking this, step by step
+smart-actions-smart-page-cook-along-focus = A cook-along of this recipe, one step at a time with timers, ready in { $minutes } minutes
+smart-actions-smart-page-scale =
+    .label = Halve or double: serves { $servings }
+    .tooltiptext = Create a { -smart-page-brand-name } with this recipe for fewer or more people
+smart-actions-smart-page-scale-focus = This recipe’s amounts for half and double its { $servings } servings
+
+smart-actions-smart-page-checklist =
+    .label = Checklist: { $tools } tools, { $supplies } supplies
+    .tooltiptext = Create a { -smart-page-brand-name } listing what to gather before you start
+smart-actions-smart-page-checklist-focus = A checklist of the { $tools } tools and { $supplies } supplies to gather before starting
+smart-actions-smart-page-step-by-step =
+    .label = Step by step: { $count } steps
+    .tooltiptext = Create a { -smart-page-brand-name } with one step at a time
+smart-actions-smart-page-step-by-step-focus = The { $count } steps, one at a time, each with what to watch out for
+smart-actions-smart-page-project-plan =
+    .label =
+        { $hours ->
+            [0] Plan it: about { $minutes } min
+           *[other] Plan it: about { $hours } hours
+        }
+    .tooltiptext = Create a { -smart-page-brand-name } that schedules this project
+smart-actions-smart-page-project-plan-focus = A schedule for this { $minutes }-minute project, with breaks and what can be done ahead
+
+smart-actions-smart-page-day-by-day =
+    .label = Day by day: { $count } stops
+    .tooltiptext = Create a { -smart-page-brand-name } with this trip’s stops, day by day
+smart-actions-smart-page-day-by-day-focus = The trip’s { $count } stops, day by day, with what to see at each
+smart-actions-smart-page-packing-list =
+    .label = Packing list for this trip
+    .tooltiptext = Create a { -smart-page-brand-name } with what to pack
+smart-actions-smart-page-packing-list-focus = A packing list for this trip’s activities and places
+
+smart-actions-smart-page-around =
+    .label = Around { $place }: things to do
+    .tooltiptext = Create a { -smart-page-brand-name } about what’s near this place to stay
+smart-actions-smart-page-around-focus = Things to do and eat around { $place }, near this place to stay
+
+smart-actions-smart-page-night-out =
+    .label = Plan your night at { $venue }
+    .tooltiptext = Create a { -smart-page-brand-name } planning this event
+smart-actions-smart-page-night-out-focus = A plan for the evening at { $venue }: when to arrive, food nearby and getting home
+smart-actions-smart-page-day-out =
+    .label = Plan your day at { $venue }
+    .tooltiptext = Create a { -smart-page-brand-name } planning this event
+smart-actions-smart-page-day-out-focus = A plan for the day at { $venue }: when to arrive, food nearby and getting home
+smart-actions-smart-page-countdown =
+    .label =
+        { $days ->
+            [one] Tomorrow: get ready
+           *[other] { $days } days to go: get ready
+        }
+    .tooltiptext = Create a { -smart-page-brand-name } with what to sort out before the event
+smart-actions-smart-page-countdown-focus = What to sort out before this event, in the { $days } days left
+
+smart-actions-smart-page-interview =
+    .label = Interview prep for { $org }
+    .tooltiptext = Create a { -smart-page-brand-name } to prepare for this job’s interview
+smart-actions-smart-page-interview-focus = Interview preparation for this role at { $org }: likely questions and what to brush up on
+smart-actions-smart-page-resume =
+    .label = Tailor your résumé for this role
+    .tooltiptext = Create a { -smart-page-brand-name } matching your résumé to this job
+smart-actions-smart-page-resume-focus = What this job asks for, as points to tailor a résumé to
+smart-actions-smart-page-apply-by =
+    .label = Apply by { $date }: your plan
+    .tooltiptext = Create a { -smart-page-brand-name } planning your application
+smart-actions-smart-page-apply-by-focus = A plan to apply for this job before it closes on { $date }
+
+smart-actions-smart-page-setup =
+    .label =
+        { $os ->
+            [macosx] Setup steps for macOS
+            [win] Setup steps for Windows
+           *[other] Setup steps for Linux
+        }
+    .tooltiptext = Create a { -smart-page-brand-name } with setup steps for this device
+smart-actions-smart-page-setup-focus =
+    { $os ->
+        [macosx] Steps to install and set this up on macOS
+        [win] Steps to install and set this up on Windows
+       *[other] Steps to install and set this up on Linux
+    }
+smart-actions-smart-page-whats-new =
+    .label = What’s new in { $version }
+    .tooltiptext = Create a { -smart-page-brand-name } about this version
+smart-actions-smart-page-whats-new-focus = What changed in version { $version } and whether to update
+smart-actions-smart-page-quick-start =
+    .label = Quick-start guide
+    .tooltiptext = Create a { -smart-page-brand-name } to get started with this app
+smart-actions-smart-page-quick-start-focus = A quick-start guide to this app’s main features
+
+smart-actions-smart-page-visit-open =
+    .label = Open until { $time }: plan a visit
+    .tooltiptext = Create a { -smart-page-brand-name } planning a visit here
+smart-actions-smart-page-visit-open-focus = A plan to visit today before it closes at { $time }
+smart-actions-smart-page-visit =
+    .label = Plan a visit
+    .tooltiptext = Create a { -smart-page-brand-name } planning a visit here
+smart-actions-smart-page-visit-focus = A plan to visit, with opening hours and getting there
+smart-actions-smart-page-group-dinner =
+    .label = Plan a group dinner
+    .tooltiptext = Create a { -smart-page-brand-name } for a meal here with friends
+smart-actions-smart-page-group-dinner-focus = A plan for a group meal here: booking, dishes to share and costs
+
+smart-actions-smart-page-spec-sheet-brand =
+    .label = { $brand } spec sheet
+    .tooltiptext = Create a { -smart-page-brand-name } with this product’s specs
+smart-actions-smart-page-spec-sheet-brand-focus = A spec sheet for this { $brand } product, with what each spec means
+smart-actions-smart-page-spec-sheet =
+    .label = Spec sheet
+    .tooltiptext = Create a { -smart-page-brand-name } with this product’s specs
+smart-actions-smart-page-spec-sheet-focus = A spec sheet for this product, with what each spec means
+
+smart-actions-smart-page-faq =
+    .label = { $count } answers on one page
+    .tooltiptext = Create a { -smart-page-brand-name } with this page’s answers
+smart-actions-smart-page-faq-focus = The { $count } questions and answers on this page, shortest first
+smart-actions-smart-page-faq-cheat-sheet =
+    .label = Cheat sheet from this FAQ
+    .tooltiptext = Create a { -smart-page-brand-name } with the answers that matter most
+smart-actions-smart-page-faq-cheat-sheet-focus = A cheat sheet of the answers most people need from this page
+
+smart-actions-smart-page-key-points =
+    .label = { $minutes }-min read: key points
+    .tooltiptext = Create a { -smart-page-brand-name } with this article’s key points
+smart-actions-smart-page-key-points-focus = The key points of this { $minutes }-minute article
 
 ## Page actions that move around the page or its history.
 
@@ -820,3 +977,34 @@ smartwindow-digest-form-save =
     .label = Save changes
 smartwindow-digest-form-error-description = Enter what you want this digest to cover.
 smartwindow-digest-form-error-url = Enter a valid website address.
+
+## Questions about one page, asked in a new sidebar chat, labelled with what
+## the page declares. Each -message is what the chat asks.
+## Variables:
+##   $venue (String) - Where an event happens, like "Red Rocks"
+##   $count (Number) - How many reviews a product has
+
+smart-actions-chat-before-booking =
+    .label = What to check before booking
+    .tooltiptext = Ask in a new chat what to check about this place to stay
+smart-actions-chat-before-booking-message = What should I check about this place to stay before booking it?
+smart-actions-chat-getting-there =
+    .label = Getting to { $venue }
+    .tooltiptext = Ask in a new chat how to get to the event
+smart-actions-chat-getting-there-message = How do I get to { $venue } for this event, and where can I park?
+smart-actions-chat-what-to-order =
+    .label = What to order here
+    .tooltiptext = Ask in a new chat what’s worth ordering
+smart-actions-chat-what-to-order-message = What are the dishes worth ordering here?
+smart-actions-chat-reviews =
+    .label = What { $count } reviewers say
+    .tooltiptext = Ask in a new chat what this product’s reviews say
+smart-actions-chat-reviews-message = What do this product’s { $count } reviews agree and disagree on?
+smart-actions-chat-before-buying =
+    .label = Questions before buying
+    .tooltiptext = Ask in a new chat what to know before buying this
+smart-actions-chat-before-buying-message = What should I know before buying this?
+smart-actions-chat-background =
+    .label = Background for this story
+    .tooltiptext = Ask in a new chat what led to this story
+smart-actions-chat-background-message = What’s the background I need to follow this story?

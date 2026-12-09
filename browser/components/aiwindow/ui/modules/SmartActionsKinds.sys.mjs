@@ -16,6 +16,7 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
  */
 
 const lazy = XPCOMUtils.declareLazy({
+  AppConstants: "resource://gre/modules/AppConstants.sys.mjs",
   AgentPageDetector:
     "moz-src:///browser/components/aiwindow/ui/modules/AgentPageDetector.sys.mjs",
   schemaOrgName:
@@ -50,6 +51,24 @@ const STAY_TYPES = [
   "Resort",
   "VacationRental",
 ];
+const RESTAURANT_TYPES = [
+  "Bakery",
+  "BarOrPub",
+  "CafeOrCoffeeShop",
+  "FastFoodRestaurant",
+  "FoodEstablishment",
+  "IceCreamShop",
+  "Restaurant",
+];
+const SOFTWARE_TYPES = [
+  "MobileApplication",
+  "SoftwareApplication",
+  "VideoGame",
+  "WebApplication",
+];
+const ARTICLE_TYPES = ["Article", "BlogPosting", "NewsArticle", "Report"];
+// How fast an article is read, for its reading time.
+const WORDS_PER_MINUTE = 230;
 const SOLD_OUT = new Set([
   "BackOrder",
   "Discontinued",
@@ -167,6 +186,109 @@ function offerDetails(reader, item) {
 }
 
 /**
+ * @param {?string} text - A name the page gives, like a venue's.
+ * @param {number} [max] - How long it can be.
+ * @returns {?string} The name, when it's short and not a sentence, so a label
+ *   can't hold the page's instructions.
+ */
+function shortName(text, max = 30) {
+  const name = text?.replace(/\s+/g, " ").trim();
+  return name && name.length <= max && !/[.!?:;"<>]/.test(name) ? name : null;
+}
+
+/**
+ * @param {?string} duration - An ISO 8601 duration, like PT1H30M.
+ * @returns {?number} Its whole minutes, or null when it has none.
+ */
+function minutes(duration) {
+  const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/.exec(
+    duration ?? ""
+  );
+  const total = match
+    ? (+match[1] || 0) * 1440 + (+match[2] || 0) * 60 + (+match[3] || 0)
+    : 0;
+  return total > 0 ? total : null;
+}
+
+/**
+ * @param {number} time - Minutes.
+ * @returns {{minutes: number, hours: number}} The minutes, and the same in
+ *   whole hours for a label, or 0 when it's under an hour and a half.
+ */
+function inHours(time) {
+  return { minutes: time, hours: time >= 90 ? Math.round(time / 60) : 0 };
+}
+
+/**
+ * @param {*} value - A property holding one entry or a list of them.
+ * @returns {?number} How many entries it has, or null for none.
+ */
+function count(value) {
+  return [value].flat().filter(Boolean).length || null;
+}
+
+/**
+ * @param {StructuredMetadataReader} reader
+ * @param {*} value - A date the page gives.
+ * @returns {?Date} It, when it's still to come.
+ */
+function futureDate(reader, value) {
+  const time = Date.parse(reader.text(value));
+  return time > Date.now() ? new Date(time) : null;
+}
+
+/**
+ * @param {Date} date
+ * @returns {string} Its day, like "December 12", in the app locale.
+ */
+function formatDay(date) {
+  return new Intl.DateTimeFormat(Services.locale.appLocale, {
+    month: "long",
+    day: "numeric",
+  }).format(date);
+}
+
+/**
+ * @param {StructuredMetadataReader} reader
+ * @param {object} place - A restaurant or other place with opening hours.
+ * @returns {?string} When it closes today, like "10 PM", if it's open now.
+ */
+function closesAt(reader, place) {
+  const now = new Date();
+  const today = now.toLocaleDateString("en-US", { weekday: "long" });
+  const hhmm = now.toTimeString().slice(0, 5);
+  for (const spec of reader.objects(place.openingHoursSpecification)) {
+    const days = [spec.dayOfWeek].flat().map(day => lazy.schemaOrgName(day));
+    const opens = reader.text(spec.opens)?.slice(0, 5);
+    const closes = reader.text(spec.closes)?.slice(0, 5);
+    if (days.includes(today) && opens <= hhmm && hhmm < closes) {
+      const [hours, mins] = closes.split(":").map(Number);
+      return new Intl.DateTimeFormat(Services.locale.appLocale, {
+        hour: "numeric",
+        minute: mins ? "2-digit" : undefined,
+      }).format(new Date(now.getFullYear(), 0, 1, hours, mins));
+    }
+  }
+  return null;
+}
+
+/**
+ * @param {StructuredMetadataReader} reader
+ * @param {object} app - A software application.
+ * @returns {?string} This device's platform, as AppConstants names it, when
+ *   the application says it runs there.
+ */
+function supportedPlatform(reader, app) {
+  const systems = [app.operatingSystem]
+    .flat()
+    .map(system => reader.text(system)?.toLowerCase() ?? "")
+    .join(" ");
+  const { platform } = lazy.AppConstants;
+  const names = { macosx: /mac|os x/, win: /windows/, linux: /linux|ubuntu/ };
+  return names[platform]?.test(systems) ? platform : null;
+}
+
+/**
  * @param {StructuredMetadataReader} reader
  * @param {*} steps - A recipe's or how-to's steps, which can be in sections.
  * @param {string} page - The page's URL without its fragment.
@@ -195,8 +317,15 @@ function stepsAnchor(reader, steps, page) {
  *   watching.
  * @property {boolean} [compare] - Whether a Smart Page compares the open
  *   pages of the kind.
- * @property {string} [smartPage] - Fluent id of the Smart Page one page of
- *   the kind makes.
+ * @property {(info: PageInfo) => Array<?Array<string | object>>} [smartPages]
+ *   - Fluent ids of the Smart Pages one page of the kind can make, best first,
+ *   each with the arguments its label and focus take. The focus message has
+ *   the label's id with "-focus" added, and tells the Smart Page what to make.
+ *   For something kept and used, like a list, plan or guide.
+ * @property {(info: PageInfo) => Array<?Array<string | object>>} [chats] -
+ *   Fluent ids of questions about one page of the kind, each with its
+ *   arguments. The message the chat asks has the id with "-message" added.
+ *   For an answer read once, where a Smart Page would be too much.
  * @property {string} [jump] - Fluent id of jumping to its steps.
  * @property {string[]} [ogTypes] - Open Graph types that make a page this
  *   kind when it declares no item of it, like product or profile.
@@ -218,21 +347,64 @@ export const KINDS = {
       steps:
         stepsAnchor(reader, recipe.recipeInstructions, page) ??
         reader.text(recipe.recipeIngredient),
+      ingredients: count(recipe.recipeIngredient),
+      minutes: minutes(reader.text(recipe.totalTime)),
+      servings: parseInt(reader.text(recipe.recipeYield)) || null,
     }),
     compare: true,
-    smartPage: "smart-actions-smart-page-recipe",
+    smartPages: ({ ingredients, minutes: time, servings }) => [
+      ingredients && [
+        "smart-actions-smart-page-shopping-list",
+        { count: ingredients },
+      ],
+      time && ["smart-actions-smart-page-cook-along", inHours(time)],
+      servings && ["smart-actions-smart-page-scale", { servings }],
+      ["smart-actions-smart-page-recipe"],
+    ],
     jump: "smart-actions-jump-recipe",
   },
   "how-to": {
     types: ["HowTo"],
     details: (reader, howTo, page) => ({
       steps: stepsAnchor(reader, howTo.step, page),
+      tools: count(howTo.tool),
+      supplies: count(howTo.supply),
+      stepCount:
+        reader
+          .objects(howTo.step)
+          .flatMap(step =>
+            reader.objects(step.itemListElement).length
+              ? reader.objects(step.itemListElement)
+              : [step]
+          ).length || null,
+      minutes: minutes(reader.text(howTo.totalTime)),
     }),
+    smartPages: ({ tools, supplies, stepCount, minutes: time }) => [
+      (tools || supplies) && [
+        "smart-actions-smart-page-checklist",
+        { tools: tools ?? 0, supplies: supplies ?? 0 },
+      ],
+      stepCount && [
+        "smart-actions-smart-page-step-by-step",
+        { count: stepCount },
+      ],
+      time && ["smart-actions-smart-page-project-plan", inHours(time)],
+    ],
     jump: "smart-actions-jump-steps",
   },
   trip: {
     types: ["TouristTrip", "Trip"],
-    details: offerDetails,
+    details: (reader, trip) => ({
+      ...offerDetails(reader, trip),
+      stops:
+        reader
+          .objects(trip.itinerary)
+          .flatMap(list =>
+            reader.objects(list.itemListElement).length
+              ? reader.objects(list.itemListElement)
+              : [list]
+          ).length || null,
+    }),
     watch: ({ price }) =>
       price && [
         "smart-actions-watch-trip-price",
@@ -240,10 +412,23 @@ export const KINDS = {
         { price },
       ],
     compare: true,
-    smartPage: "smart-actions-smart-page-trip",
+    smartPages: ({ stops }) => [
+      ["smart-actions-smart-page-trip"],
+      stops && ["smart-actions-smart-page-day-by-day", { count: stops }],
+      ["smart-actions-smart-page-packing-list"],
+    ],
   },
   stay: {
     types: STAY_TYPES,
+    details: (reader, stay) => ({
+      place: shortName(
+        reader.text(reader.objects(stay.address)[0]?.addressLocality)
+      ),
+    }),
+    smartPages: ({ place }) => [
+      place && ["smart-actions-smart-page-around", { place }],
+    ],
+    chats: () => [["smart-actions-chat-before-booking"]],
     // Places to stay declare no price, since it depends on the dates.
     watch: () => [
       "smart-actions-watch-stay",
@@ -253,14 +438,80 @@ export const KINDS = {
   },
   event: {
     types: EVENT_TYPES,
-    details: (reader, event) => ({
-      upcoming: Date.parse(reader.text(event.startDate)) > Date.now(),
-    }),
+    details: (reader, event) => {
+      const start = futureDate(reader, event.startDate);
+      return {
+        upcoming: !!start,
+        days: start && Math.ceil((start - Date.now()) / 86400000),
+        evening: start?.getHours() >= 17,
+        venue: shortName(reader.text(reader.objects(event.location)[0]?.name)),
+      };
+    },
+    smartPages: ({ upcoming, days, venue, evening }) =>
+      upcoming
+        ? [
+            venue && [
+              evening
+                ? "smart-actions-smart-page-night-out"
+                : "smart-actions-smart-page-day-out",
+              { venue },
+            ],
+            ["smart-actions-smart-page-countdown", { days }],
+          ]
+        : [],
+    chats: ({ upcoming, venue }) => [
+      upcoming && venue && ["smart-actions-chat-getting-there", { venue }],
+    ],
     watch: ({ upcoming }) =>
       upcoming && [
         "smart-actions-watch-event",
         "smart-actions-watch-event-condition",
       ],
+  },
+  job: {
+    types: ["JobPosting"],
+    details: (reader, job) => {
+      const closes = futureDate(reader, job.validThrough);
+      return {
+        org: shortName(
+          reader.text(reader.objects(job.hiringOrganization)[0]?.name)
+        ),
+        closes: closes && formatDay(closes),
+      };
+    },
+    compare: true,
+    smartPages: ({ org, closes }) => [
+      org && ["smart-actions-smart-page-interview", { org }],
+      ["smart-actions-smart-page-resume"],
+      closes && ["smart-actions-smart-page-apply-by", { date: closes }],
+    ],
+  },
+  software: {
+    types: SOFTWARE_TYPES,
+    details: (reader, app) => {
+      const version = reader.text(app.softwareVersion);
+      return {
+        os: supportedPlatform(reader, app),
+        version: /^[\w.-]{1,15}$/.test(version ?? "") ? version : null,
+      };
+    },
+    smartPages: ({ os, version }) => [
+      os && ["smart-actions-smart-page-setup", { os }],
+      version && ["smart-actions-smart-page-whats-new", { version }],
+      ["smart-actions-smart-page-quick-start"],
+    ],
+  },
+  restaurant: {
+    types: RESTAURANT_TYPES,
+    details: (reader, place) => ({ closes: closesAt(reader, place) }),
+    compare: true,
+    smartPages: ({ closes }) => [
+      closes
+        ? ["smart-actions-smart-page-visit-open", { time: closes }]
+        : ["smart-actions-smart-page-visit"],
+      ["smart-actions-smart-page-group-dinner"],
+    ],
+    chats: () => [["smart-actions-chat-what-to-order"]],
   },
   product: {
     types: ["Product", "ProductGroup"],
@@ -268,7 +519,23 @@ export const KINDS = {
     details: (reader, product) => ({
       ...offerDetails(reader, product),
       ...productNames(reader, product),
+      reviews:
+        parseInt(
+          reader.text(
+            reader.objects(product.aggregateRating)[0]?.reviewCount ??
+              reader.objects(product.aggregateRating)[0]?.ratingCount
+          )
+        ) || null,
     }),
+    smartPages: ({ brand }) => [
+      brand
+        ? ["smart-actions-smart-page-spec-sheet-brand", { brand }]
+        : ["smart-actions-smart-page-spec-sheet"],
+    ],
+    chats: ({ reviews }) => [
+      reviews && ["smart-actions-chat-reviews", { count: reviews }],
+      ["smart-actions-chat-before-buying"],
+    ],
     watch: ({ price, soldOut }) => {
       if (soldOut) {
         return [
@@ -305,6 +572,31 @@ export const KINDS = {
       "smart-actions-watch-profile",
       "smart-actions-watch-profile-condition",
     ],
+  },
+  faq: {
+    types: ["FAQPage"],
+    details: (reader, faq) => ({ questions: count(faq.mainEntity) }),
+    smartPages: ({ questions }) => [
+      questions && ["smart-actions-smart-page-faq", { count: questions }],
+      ["smart-actions-smart-page-faq-cheat-sheet"],
+    ],
+  },
+  // Last, since many pages call themselves articles.
+  article: {
+    types: ARTICLE_TYPES,
+    details: (reader, article) => {
+      const words = parseInt(reader.text(article.wordCount));
+      return {
+        minutes:
+          words > WORDS_PER_MINUTE * 2
+            ? Math.round(words / WORDS_PER_MINUTE)
+            : null,
+      };
+    },
+    smartPages: ({ minutes: time }) => [
+      time && ["smart-actions-smart-page-key-points", { minutes: time }],
+    ],
+    chats: () => [["smart-actions-chat-background"]],
   },
 };
 

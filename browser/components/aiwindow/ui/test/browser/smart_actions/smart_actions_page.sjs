@@ -163,6 +163,125 @@ const META = {
   "og-profile": { "og:type": "profile", "og:title": "Someone" },
 };
 
+/**
+ * Pages declaring everything the Smart Page actions of their kind use, with
+ * dates and opening hours relative to now.
+ *
+ * @returns {object} Items by kind.
+ */
+function showcase() {
+  const inDays = days => new Date(Date.now() + days * 86400000).toISOString();
+  const closes = `${String(Math.min(new Date().getHours() + 3, 23)).padStart(2, "0")}:00`;
+  return {
+    "showcase-recipe": {
+      "@type": "Recipe",
+      name: "Weeknight chili",
+      recipeYield: "6 servings",
+      totalTime: "PT45M",
+      recipeIngredient: [
+        "2 cups dried pinto beans",
+        "1 onion",
+        "2 cloves garlic",
+        "1 tbsp smoked paprika",
+        "1 can tomatoes",
+        "1 tsp cumin",
+        "1 bell pepper",
+        "Salt",
+        "Cheddar",
+        "Sour cream",
+        "Cilantro",
+        "Lime",
+      ],
+    },
+    "showcase-how-to": {
+      "@type": "HowTo",
+      name: "Build a raised garden bed",
+      totalTime: "PT3H",
+      tool: ["Drill", "Saw", "Tape measure", "Level"],
+      supply: ["Cedar boards", "Screws", "Soil"],
+      step: [
+        { "@type": "HowToStep", text: "Cut the boards." },
+        { "@type": "HowToStep", text: "Screw the frame." },
+        { "@type": "HowToStep", text: "Level the site." },
+        { "@type": "HowToStep", text: "Set the frame." },
+        { "@type": "HowToStep", text: "Fill with soil." },
+      ],
+    },
+    "showcase-trip": {
+      "@type": "TouristTrip",
+      name: "Portugal coast",
+      itinerary: {
+        "@type": "ItemList",
+        itemListElement: ["Lisbon", "Sintra", "Cascais", "Évora", "Lagos"].map(
+          name => ({ "@type": "Place", name })
+        ),
+      },
+      offers: { "@type": "Offer", price: "1234", priceCurrency: "USD" },
+    },
+    "showcase-stay": {
+      "@type": "VacationRental",
+      name: "Sunny loft",
+      address: { "@type": "PostalAddress", addressLocality: "Lisbon" },
+    },
+    "showcase-event": {
+      "@type": "MusicEvent",
+      name: "Summer concert",
+      startDate: inDays(3),
+      location: { "@type": "Place", name: "Red Rocks" },
+    },
+    "showcase-job": {
+      "@type": "JobPosting",
+      title: "Senior Frontend Engineer",
+      hiringOrganization: { "@type": "Organization", name: "Mozilla" },
+      validThrough: inDays(10),
+    },
+    "showcase-software": {
+      "@type": "SoftwareApplication",
+      name: "Photo editor",
+      softwareVersion: "2.4.1",
+      operatingSystem: "macOS, Windows, Linux",
+    },
+    "showcase-restaurant": {
+      "@type": "Restaurant",
+      name: "Taqueria",
+      servesCuisine: "Mexican",
+      openingHoursSpecification: {
+        "@type": "OpeningHoursSpecification",
+        dayOfWeek: [
+          "Monday",
+          "Tuesday",
+          "Wednesday",
+          "Thursday",
+          "Friday",
+          "Saturday",
+          "Sunday",
+        ],
+        opens: "00:00",
+        closes,
+      },
+    },
+    "showcase-product": {
+      "@type": "Product",
+      name: "Ultimate C380",
+      brand: { "@type": "Brand", name: "Gazelle" },
+      aggregateRating: { "@type": "AggregateRating", reviewCount: 1204 },
+      offers: { "@type": "Offer", price: "3999", priceCurrency: "USD" },
+    },
+    "showcase-faq": {
+      "@type": "FAQPage",
+      mainEntity: Array.from({ length: 14 }, (_, index) => ({
+        "@type": "Question",
+        name: `Question ${index + 1}`,
+      })),
+    },
+    "showcase-article": {
+      "@type": "NewsArticle",
+      headline: "The city's new transit plan",
+      wordCount: 1840,
+    },
+  };
+}
+
 // A block that isn't JSON, which the page's metadata leaves out.
 const BROKEN = `{ "@type": "Recipe", "name": `;
 
@@ -183,7 +302,10 @@ function handleRequest(request, response) {
   <script type="application/ld+json">${
     kind == "broken"
       ? BROKEN
-      : JSON.stringify({ "@context": "https://schema.org", ...ITEMS[kind] })
+      : JSON.stringify({
+          "@context": "https://schema.org",
+          ...(ITEMS[kind] ?? showcase()[kind]),
+        })
   }</script>
 </head>
 <body>
