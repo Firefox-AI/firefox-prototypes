@@ -372,8 +372,8 @@ describe("Smart actions toolbar prompt", () => {
     );
   });
 
-  it("uses the default prompt for an empty override", async () => {
-    const { content } = await capturePrompt(page, "");
+  it("reads the page text for the default prompt", async () => {
+    const { content } = await capturePrompt(page, null);
     Assert.stringContains(
       content,
       "Simmer the beans with smoked paprika for an hour.",

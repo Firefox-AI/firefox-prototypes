@@ -34,6 +34,7 @@ import { readStructuredMetadata } from "moz-src:///browser/components/aiwindow/u
  * @property {boolean} loading - Whether it's still waiting to be sent or for
  *   the answer.
  * @property {?string} [model] - The model asked.
+ * @property {string} [promptVersion] - The Remote Settings prompt version, if any.
  * @property {SentPrompt} [sent] - What the model was sent, page content
  *   included.
  * @property {?("rate_limited"|"sensitive")} [skipped] - Why the model wasn't
@@ -67,6 +68,8 @@ const lazy = XPCOMUtils.declareLazy({
   JsonSchema: "resource://gre/modules/JsonSchema.sys.mjs",
   KINDS:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsKinds.sys.mjs",
+  loadPrompt:
+    "moz-src:///browser/components/aiwindow/models/PromptLoader.sys.mjs",
   makeJSONSchemaBlob:
     "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
   MODEL_FEATURES: "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
@@ -327,6 +330,18 @@ function isSensitive(...texts) {
   );
 }
 
+// TODO: Bug 2093449 - security and privacy review of what the prompt sends
+/**
+ * @returns {Promise<{prompt: string, version: string}>} The template the
+ *   toolbar asks with, with placeholders PROMPT_VALUES reads, and its Remote
+ *   Settings version, which is empty for a custom prompt.
+ */
+export function loadSuggestionsPrompt() {
+  return lazy.loadPrompt(lazy.MODEL_FEATURES.SMART_ACTIONS, {
+    module: "prompt",
+  });
+}
+
 /**
  * Fills in the toolbar's prompt for the page shown in a tab and asks the
  * model for suggestions.
@@ -339,10 +354,8 @@ function isSensitive(...texts) {
  * @param {?StructuredMetadata} [options.metadata] - The page's metadata if
  *   it was just read, so it isn't read again.
  * @param {?PageInfo} [options.pageInfo] - What the page declares it is.
- * @param {string} options.prompt - The template, with placeholders PROMPT_VALUES
- *   reads.
- * @param {SuggestionRequest} options.request - Gets the model asked and its whole
- *   answer.
+ * @param {SuggestionRequest} options.request - Gets the prompt's version, the model
+ *   asked and its whole answer.
  * @param {AbortSignal} options.signal
  * @param {Set<string>} options.skipped - Placeholders to leave empty.
  * @param {string[]} options.types - Types the model can suggest.
@@ -350,18 +363,10 @@ function isSensitive(...texts) {
  */
 export async function generateFromPrompt(
   tab,
-  {
-    count,
-    getLocalLabels,
-    metadata,
-    pageInfo,
-    prompt,
-    request,
-    signal,
-    skipped,
-    types,
-  }
+  { count, getLocalLabels, metadata, pageInfo, request, signal, skipped, types }
 ) {
+  const { prompt, version } = await loadSuggestionsPrompt();
+  request.promptVersion = version;
   // Limit of each placeholder the prompt uses, if it has one.
   const used = new Map();
   const template = prompt.replace(
@@ -406,12 +411,11 @@ export async function generateFromPrompt(
     values[`can_${type}`] = true;
   }
   signal.throwIfAborted();
-  // TODO: Bug 2092649 - proper prompt feature instead of pref and chat model
   request.flowId = crypto.randomUUID();
-  const conversation = await lazy.buildConversation(lazy.MODEL_FEATURES.CHAT, {
-    flowId: request.flowId,
-    maxRetries: 0,
-  });
+  const conversation = await lazy.buildConversation(
+    lazy.MODEL_FEATURES.SMART_ACTIONS,
+    { flowId: request.flowId, maxRetries: 0 }
+  );
   request.model = conversation.engine.model;
   const message = lazy.renderPrompt(template, values);
   conversation.addUserMessage(message);

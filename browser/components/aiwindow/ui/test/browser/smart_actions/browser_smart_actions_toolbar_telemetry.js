@@ -50,7 +50,7 @@ describe("Smart actions toolbar telemetry", () => {
         duration_ms: request.duration_ms,
         flow_id: request.flow_id,
         page_kind: "none",
-        prompt_version: "",
+        prompt_version: "1.0",
         result: "suggested",
         suggestions: "1",
       },

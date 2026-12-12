@@ -164,10 +164,10 @@ describe("Smart actions toolbar menu", () => {
       "Suggest for {url}",
       "Has the prompt, since it isn't the default"
     );
-    Assert.deepEqual(
-      details.request.settings,
-      { skipPlaceholders: "page_text,page_anchors" },
-      "Says what the prompt left out when it was asked"
+    Assert.equal(
+      details.prefs.skipPlaceholders,
+      "page_text,page_anchors",
+      "Says what the prompt left out"
     );
     Assert.ok(
       details.request.answer.includes("Dropped as an unknown type"),
@@ -215,6 +215,7 @@ describe("Smart actions toolbar menu", () => {
     Assert.equal(copied.template, "Suggest for {url}", "Has the template once");
     Assert.equal(record.values.url, second, "Has what filled it in");
     Assert.equal(record.prompt, `Suggest for ${second}`, "Has what was sent");
+    Assert.equal(record.promptVersion, "", "Names a custom prompt's version");
     Assert.equal(typeof record.flowId, "string", "Joins its telemetry");
     Assert.equal(
       record.parameters.response_format.json_schema.name,

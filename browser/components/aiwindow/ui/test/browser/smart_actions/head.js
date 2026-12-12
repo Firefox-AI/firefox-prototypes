@@ -16,10 +16,48 @@ const AUTO_SUGGEST_PREF = "browser.smartwindow.actionsToolbar.autoSuggest";
 const CONSENT_PREF = "browser.smartwindow.tos.consentTime";
 const OTHER_URL = "https://example.org/";
 const PAGE_URL = "https://example.com/";
-const PROMPT_PREF = "browser.smartwindow.actionsToolbar.prompt";
+const PROMPT_PREF = "browser.smartwindow.customPrompts";
 const SUGGESTION = "What is this page about";
 const TOOLBAR_ID = "smart-actions-toolbar";
 const TOOLBAR_PREF = "browser.smartwindow.actionsToolbar.enabled";
+
+// The toolbar's records for the mocked Remote Settings, with a default prompt
+// holding each section the tests read, so published prompt changes don't
+// change them.
+MOCK_RS_RECORDS.push(
+  {
+    kind: "params",
+    feature: "smart-actions",
+    model: "generic",
+    service_type: "ai",
+    parameters: {},
+    is_default: true,
+    modules: [{ name: "prompt", version: "1.0" }],
+    version: promptRecordVersion("smart-actions"),
+  },
+  {
+    kind: "module",
+    feature: "smart-actions",
+    module: "prompt",
+    model: "generic",
+    prompts: [
+      "Suggest up to {n} for {title} in {locale}.",
+      "{#can_watch}- watch: changes{/can_watch}",
+      "{#can_smart_page}- smart_page: a page of its own{/can_smart_page}",
+      "{#can_chat}- chat: answers{/can_chat}",
+      "{#can_search}- search: results{/can_search}",
+      "{#can_jump}- jump: sections{#page_anchors} {page_anchors|10}{/page_anchors}{/can_jump}",
+      "{#local_actions}Offered: {local_actions}{/local_actions}",
+      "{#time}Now: {time}{/time}",
+      "URL: {url}{#page_text}",
+      "Text: {page_text|2000}{/page_text}{#page_facts}",
+      "Facts: {page_facts}{/page_facts}{#page_metadata}",
+      "Metadata: {page_metadata|4000}{/page_metadata}{#open_tabs}",
+      "Tabs: {open_tabs|5}{/open_tabs}",
+    ].join("\n"),
+    version: "1.0",
+  }
+);
 
 /**
  * @param {...string} labels
@@ -36,7 +74,7 @@ function chatActions(...labels) {
  * @returns {Array} The prompt override preference and value, for usePrefs.
  */
 function customPrompt(template) {
-  return [PROMPT_PREF, template];
+  return [PROMPT_PREF, JSON.stringify({ "smart-actions": template })];
 }
 
 useFilePrefs([
