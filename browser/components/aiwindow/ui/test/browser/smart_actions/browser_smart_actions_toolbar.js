@@ -3,6 +3,9 @@
 
 "use strict";
 
+const { ASRouter } = ChromeUtils.importESModule(
+  "resource:///modules/asrouter/ASRouter.sys.mjs"
+);
 const { SuggestionRequests } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs"
 );
@@ -440,6 +443,38 @@ describe("Smart actions toolbar", () => {
     respond(chatActions());
 
     await waitForSuggestButton(page.win, "smart-actions-suggest-empty");
+  });
+
+  it("tells ASRouter once per page that it shows actions", async () => {
+    const send = sandbox.stub(ASRouter, "sendTriggerMessage").resolves();
+    const shown = () =>
+      send.args.filter(([{ id }]) => id == "smartActionsToolbar");
+
+    await loadInTab(page.tab, newPageUrl());
+    await waitForSuggestButton(page.win);
+    await TestUtils.waitForCondition(
+      () => shown().length,
+      "Waiting for the trigger"
+    );
+    // The page loaded before the test may still send its own.
+    const sent = shown().length;
+    await respondWithSuggestion(page);
+
+    Assert.deepEqual(
+      shown().at(-1),
+      [
+        {
+          browser: page.tab.linkedBrowser,
+          id: "smartActionsToolbar",
+        },
+      ],
+      "Sends the trigger for the callout's targeting with the page's browser"
+    );
+    Assert.equal(
+      shown().length,
+      sent,
+      "Doesn't send it again when the page's actions change"
+    );
   });
 });
 

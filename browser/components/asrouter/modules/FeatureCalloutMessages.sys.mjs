@@ -995,6 +995,55 @@ const MESSAGES = () => {
       },
     },
     {
+      id: "SMARTWINDOW_ACTIONS_TOOLBAR_CALLOUT",
+      template: "feature_callout",
+      groups: [],
+      content: {
+        id: "SMARTWINDOW_ACTIONS_TOOLBAR_CALLOUT",
+        template: "multistage",
+        backdrop: "transparent",
+        transitions: false,
+        disableHistoryUpdates: true,
+        screens: [
+          {
+            id: "SMARTWINDOW_ACTIONS_TOOLBAR_CALLOUT_SCREEN",
+            anchors: [
+              {
+                selector: "#smart-actions-toolbar",
+                panel_position: {
+                  anchor_attachment: "bottomcenter",
+                  callout_attachment: "topcenter",
+                },
+              },
+            ],
+            content: {
+              position: "callout",
+              width: "320px",
+              padding: 16,
+              title: {
+                string_id: "smartwindow-actions-toolbar-callout-title",
+              },
+              subtitle: {
+                string_id: "smartwindow-actions-toolbar-callout-subtitle",
+              },
+              dismiss_button: {
+                size: "small",
+                action: { dismiss: true },
+              },
+            },
+          },
+        ],
+      },
+      targeting: "isAIWindow && !activeNotifications",
+      skip_in_tests: "it's not tested in automation",
+      trigger: {
+        id: "smartActionsToolbar",
+      },
+      frequency: {
+        lifetime: 1,
+      },
+    },
+    {
       id: "SMARTWINDOW_CLOSE_CURRENT_TAB",
       template: "feature_callout",
       content: {

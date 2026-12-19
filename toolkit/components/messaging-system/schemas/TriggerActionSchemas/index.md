@@ -70,6 +70,7 @@ targeting, use separate messages instead.
 - [`ipProtectionBandwidthReset`](#ipprotectionbandwidthreset)
 - [`selectableProfilesUpdated`](#selectableprofilesupdated)
 - [`smartWindowNewTab`](#smartwindownewtab)
+- [`smartActionsToolbar`](#smartactionstoolbar)
 - [`nimbusUpdate`](#nimbusupdate)
 - [`lastWindowClose`](#lastwindowclose)
 
@@ -676,6 +677,19 @@ Occurs every time a user opens a new Smart Window tab.
 {
   trigger: { id: "smartWindowNewTab" },
   targeting: "isAIWindow && 'browser.smartwindow.firstrun.hasCompleted' | preferenceValue",
+}
+```
+
+### `smartActionsToolbar`
+
+Occurs when the Smart Window suggestions toolbar shows actions for a different
+page than the last one it showed them for, while
+`browser.smartwindow.actionsToolbar.callout` is true.
+
+```js
+{
+  trigger: { id: "smartActionsToolbar" },
+  targeting: "isAIWindow && !activeNotifications",
 }
 ```
 

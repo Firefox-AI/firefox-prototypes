@@ -673,6 +673,12 @@ onboarding-refresh-dont-use-model-choice = Don’t use AI in { -brand-short-name
 
 smartwindow-switcher-callout = Switch between Smart and Classic Windows anytime.
 
+## Callout pointing out Smart Window's toolbar of suggested next steps for the
+## current page, the first time it shows
+
+smartwindow-actions-toolbar-callout-title = Get help without leaving the page
+smartwindow-actions-toolbar-callout-subtitle = Ask about the page, jump to a section, or search. Nothing happens until you pick one.
+
 ## Smart Window ToU modal
 
 # Existing users

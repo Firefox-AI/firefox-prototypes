@@ -670,6 +670,18 @@
           "properties": {
             "id": {
               "type": "string",
+              "enum": ["smartActionsToolbar"]
+            }
+          },
+          "additionalProperties": false,
+          "required": ["id"],
+          "description": "Occurs when the Smart Window suggestions toolbar shows actions for a different page than the last one."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
               "enum": ["nimbusUpdate"]
             }
           },

@@ -2491,6 +2491,7 @@ pref("browser.smartwindow.actionsToolbar.actionCount", 6);
 pref("browser.smartwindow.actionsToolbar.autoSuggest", true);
 pref("browser.smartwindow.actionsToolbar.blockedActions", "");
 pref("browser.smartwindow.actionsToolbar.blockedKinds", "");
+pref("browser.smartwindow.actionsToolbar.callout", true);
 pref("browser.smartwindow.actionsToolbar.continueChat", true);
 pref("browser.smartwindow.actionsToolbar.disabledActions", "");
 pref("browser.smartwindow.actionsToolbar.enabled", true);

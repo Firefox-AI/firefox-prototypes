@@ -6649,6 +6649,13 @@ smartActionsToolbar:
       description: >-
         Comma-separated page kinds whose actions found on the device to turn
         off, like recipe, product or event.
+    callout:
+      type: boolean
+      setPref:
+        branch: default
+        pref: browser.smartwindow.actionsToolbar.callout
+      description: >-
+        Points out the toolbar with a callout the first time it shows actions.
     continueChat:
       type: boolean
       setPref:

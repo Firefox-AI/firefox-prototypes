@@ -48,6 +48,7 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs",
   AIWindowUI:
     "moz-src:///browser/components/aiwindow/ui/modules/AIWindowUI.sys.mjs",
+  ASRouter: "resource:///modules/asrouter/ASRouter.sys.mjs",
   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
   generateFromPrompt:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs",
@@ -98,6 +99,8 @@ const lazy = XPCOMUtils.declareLazy({
     pref: "browser.smartwindow.actionsToolbar.blockedKinds",
     onUpdate: () => refreshBarsAndSidebars(),
   },
+  // Whether to point out the bar the first time it shows.
+  callout: { pref: "browser.smartwindow.actionsToolbar.callout" },
   customPrompts: {
     pref: "browser.smartwindow.customPrompts",
     // After PromptLoader's own getter sees the change, so asking again uses it.
@@ -162,6 +165,12 @@ const lazy = XPCOMUtils.declareLazy({
  * The toolbar's state in one window.
  */
 class ToolbarWindow {
+  /**
+   * The last page the bar told ASRouter it shows actions for.
+   *
+   * @type {?string}
+   */
+  calloutPage = null;
   listening = false;
   /**
    * The page the actions are for, or null when it can't have any.
@@ -1210,6 +1219,19 @@ export const SmartActionsToolbar = {
       cached: request === state.viewRequest,
       pageKind: pageKind(browser),
     });
+    if (lazy.callout && actions.length && state.calloutPage !== page) {
+      state.calloutPage = page;
+      lazy.ASRouter.waitForInitialized
+        .then(() =>
+          lazy.ASRouter.sendTriggerMessage({
+            browser,
+            id: "smartActionsToolbar",
+          })
+        )
+        .catch(error =>
+          lazy.console.error("Failed to point out the toolbar:", error)
+        );
+    }
     if (request?.suggestions && !request.skipped && !request.error) {
       state.publishSidebarAllocation(page, sidebar);
     }

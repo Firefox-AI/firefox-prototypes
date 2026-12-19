@@ -20,6 +20,12 @@
     padding-inline: var(--space-xxsmall);
   }
 
+  /* While its callout points it out. */
+  &[open] {
+    outline: var(--focus-outline);
+    outline-offset: calc(-1 * var(--focus-outline-width));
+  }
+
   > #smart-actions-toolbar-options {
     list-style-image: url("chrome://global/skin/icons/more.svg");
     margin-inline-start: auto;

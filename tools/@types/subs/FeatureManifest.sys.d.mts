@@ -7076,6 +7076,14 @@ export const FeatureManifest: {
                 };
                 description: string;
             };
+            callout: {
+                type: string;
+                setPref: {
+                    branch: string;
+                    pref: string;
+                };
+                description: string;
+            };
             continueChat: {
                 type: string;
                 setPref: {
