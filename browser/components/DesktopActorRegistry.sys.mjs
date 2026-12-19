@@ -954,6 +954,21 @@ let JSWINDOWACTORS = {
     remoteTypes: ["privilegedabout"],
   },
 
+  // Measures how far the suggestions toolbar's jumps scroll, for telemetry.
+  SmartActionsPage: {
+    parent: {
+      esModuleURI:
+        "moz-src:///browser/components/aiwindow/ui/actors/SmartActionsPageParent.sys.mjs",
+    },
+    child: {
+      esModuleURI:
+        "moz-src:///browser/components/aiwindow/ui/actors/SmartActionsPageChild.sys.mjs",
+    },
+    safeForUntrustedWebProcess: true,
+    matches: ["http://*/*", "https://*/*"],
+    messageManagerGroups: ["browsers"],
+  },
+
   SmartFormFill: {
     parent: {
       esModuleURI:

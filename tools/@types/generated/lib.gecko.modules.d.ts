@@ -377,6 +377,7 @@ export interface Modules {
   "moz-src:///browser/components/aiwindow/ui/modules/MonitorPanel.sys.mjs": typeof import("moz-src:///browser/components/aiwindow/ui/modules/MonitorPanel.sys.mjs"),
   "moz-src:///browser/components/aiwindow/ui/modules/MonitorUIUtils.sys.mjs": typeof import("moz-src:///browser/components/aiwindow/ui/modules/MonitorUIUtils.sys.mjs"),
   "moz-src:///browser/components/aiwindow/ui/modules/ResumeActivity.sys.mjs": typeof import("moz-src:///browser/components/aiwindow/ui/modules/ResumeActivity.sys.mjs"),
+  "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsGlean.sys.mjs": typeof import("moz-src:///browser/components/aiwindow/ui/modules/SmartActionsGlean.sys.mjs"),
   "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsKinds.sys.mjs": typeof import("moz-src:///browser/components/aiwindow/ui/modules/SmartActionsKinds.sys.mjs"),
   "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsMenu.sys.mjs": typeof import("moz-src:///browser/components/aiwindow/ui/modules/SmartActionsMenu.sys.mjs"),
   "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsPageInfo.sys.mjs": typeof import("moz-src:///browser/components/aiwindow/ui/modules/SmartActionsPageInfo.sys.mjs"),

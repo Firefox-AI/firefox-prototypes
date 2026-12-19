@@ -334,6 +334,7 @@ describe("Suggestions toolbar and the sidebar", () => {
       // The sidebar asks right away rather than after this.
       ["browser.smartwindow.actionsToolbar.visible", false],
     ]);
+    useTelemetry();
 
     it("asks again once a pause ends", async () => {
       const blockedUntil =
@@ -466,6 +467,44 @@ describe("Suggestions toolbar and the sidebar", () => {
       Assert.ok(
         JSON.stringify(request).includes("Compare prices"),
         "The suggestion is asked in a chat"
+      );
+      Assert.deepEqual(
+        recorded("actionsToolbarShown").at(-1),
+        {
+          cached: "false",
+          count: "1",
+          ids: "1af8",
+          page_kind: "none",
+          sources: "model",
+          surface: "sidebar",
+          types: "chat",
+        },
+        "The suggestion is recorded as shown in the sidebar"
+      );
+      const [{ chat_id, shown_ms, ...click }] =
+        await TestUtils.waitForCondition(
+          () =>
+            recorded("actionsToolbarClick").length &&
+            recorded("actionsToolbarClick"),
+          "Waiting for the click to be recorded"
+        );
+      Assert.ok(chat_id, "The click has the chat it started");
+      Assert.greaterOrEqual(Number(shown_ms), 0, "How long it showed");
+      Assert.deepEqual(
+        click,
+        {
+          count: "1",
+          id: "1af8",
+          // Clicked from script, like a keyboard does.
+          input: "keyboard",
+          page_kind: "none",
+          position: "1",
+          repeated: "false",
+          source: "model",
+          surface: "sidebar",
+          type: "chat",
+        },
+        "The click is recorded as made in the sidebar"
       );
     });
 

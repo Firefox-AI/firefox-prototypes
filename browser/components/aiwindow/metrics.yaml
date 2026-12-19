@@ -4490,3 +4490,316 @@ smart_window:
     notification_emails: *emails
     expires: never
     extra_keys: *aitab_complete_extra_keys
+
+  # Suggestions toolbar
+  actions_toolbar_auto_suggest:
+    type: boolean
+    lifetime: application
+    description: |
+      Whether the suggestions toolbar asks for a page's suggestions on its
+      own, as set by the `browser.smartwindow.actionsToolbar.autoSuggest`
+      pref.
+    bugs: &actions_toolbar_bugs
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2104004
+    data_reviews: &actions_toolbar_data_reviews
+      - https://phabricator.services.mozilla.com/D351794
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+
+  actions_toolbar_click:
+    type: event
+    description: |
+      Recorded when a suggestions toolbar button is clicked.
+    bugs: *actions_toolbar_bugs
+    data_reviews: *actions_toolbar_data_reviews
+    data_sensitivity:
+      - interaction
+      - web_activity
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      chat_id: *chat_id
+      count: &actions_toolbar_count
+        type: quantity
+        unit: count
+        description: >
+          How many buttons show
+      id:
+        type: string
+        description: >
+          The button's id, as in actions_toolbar_shown's ids
+      input:
+        type: string
+        description: >
+          keyboard or pointer, from the click's detail. A screen reader's
+          activation can count as pointer
+      page_kind: &actions_toolbar_page_kind
+        type: string
+        description: >
+          What the page declares it is, like recipe, product or event, or
+          none
+      pages_back:
+        type: quantity
+        unit: page
+        description: >
+          For back_to_results, how many pages back the search results were
+      position: *position
+      repeated:
+        type: boolean
+        description: >
+          For a chat, whether the sidebar's chat already had the question
+          from this page, so it scrolled back to it instead of asking again
+      scroll_percent:
+        type: quantity
+        unit: percent
+        description: >
+          For a jump, where the page ended up, as a percentage of how far it
+          can scroll
+      scroll_px:
+        type: quantity
+        unit: pixel
+        description: >
+          For a jump, how far the page scrolled in CSS pixels, either way. 0
+          when it didn't scroll within a second, like when the section or
+          text wasn't found
+      shown_ms:
+        type: quantity
+        unit: millisecond
+        description: >
+          How long since the buttons on this surface were last recorded as
+          shown
+      source:
+        type: string
+        description: >
+          local, model or suggest, as in actions_toolbar_shown's sources
+      surface: &actions_toolbar_surface
+        type: string
+        description: >
+          bar, or sidebar for the toolbar's actions shown as the sidebar's
+          starters and the sidebar's own journey starter while page
+          suggestions show there
+      tab_count:
+        type: quantity
+        unit: tab
+        description: >
+          For group, compare and resume, how many tabs it groups, compares or
+          brings back
+      type:
+        type: string
+        description: >
+          The button's type, as in actions_toolbar_shown's types
+      where:
+        type: string
+        description: >
+          For a search, where the results opened: current, tab, tabshifted
+          or window, from the click's modifiers and the toolbar's setting
+
+  actions_toolbar_disabled_actions:
+    type: string_list
+    lifetime: application
+    description: |
+      The action types the user turned off in Customize Suggestions, as set
+      by the `browser.smartwindow.actionsToolbar.disabledActions` pref.
+    bugs: *actions_toolbar_bugs
+    data_reviews: *actions_toolbar_data_reviews
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+
+  actions_toolbar_enabled:
+    type: boolean
+    lifetime: application
+    description: |
+      Whether the suggestions toolbar is available in Smart Windows, as set
+      by the `browser.smartwindow.actionsToolbar.enabled` pref.
+    bugs: *actions_toolbar_bugs
+    data_reviews: *actions_toolbar_data_reviews
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+
+  actions_toolbar_request:
+    type: event
+    description: |
+      Recorded when the suggestions toolbar finishes asking the model for a
+      page's suggestions, or decides not to ask.
+    bugs: *actions_toolbar_bugs
+    data_reviews: *actions_toolbar_data_reviews
+    data_sensitivity:
+      - interaction
+      - web_activity
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      automatic:
+        type: boolean
+        description: >
+          Whether it asked on its own rather than for a click
+      duration_ms:
+        type: quantity
+        unit: ms
+        description: >
+          How long reading the page and asking took, 0 when it didn't ask
+      error_type:
+        type: string
+        description: >
+          Why it failed, for an error result: rate_limited, transient (a
+          network error, timeout or server error worth retrying),
+          server_rejected (another HTTP error) or firefox_internal
+      flow_id:
+        type: string
+        description: >
+          Joins the firefox.ai.runtime engine_run event of the request, which
+          has its model, tokens, HTTP status and outcome. A skipped request
+          has none
+      page_kind: *actions_toolbar_page_kind
+      prompt_version:
+        type: string
+        description: >
+          The Remote Settings version of the prompt. Empty for a custom prompt
+          or when the model wasn't asked.
+      result:
+        type: string
+        description: >
+          suggested, empty (an answer without suggestions), error, aborted
+          (the page was left first) or skipped
+      skip_reason:
+        type: string
+        description: >
+          Why it didn't ask, when skipped: rate_limited (MLPA asked to wait)
+          or sensitive (the page's title or URL looks sensitive)
+      suggestions:
+        type: quantity
+        unit: count
+        description: >
+          How many usable suggestions the answer had
+
+  actions_toolbar_menu_command:
+    type: event
+    description: |
+      Recorded when an item in one of the suggestions toolbar's menus is
+      chosen, including its experimental items.
+    bugs: *actions_toolbar_bugs
+    data_reviews: *actions_toolbar_data_reviews
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      checked:
+        type: boolean
+        description: >
+          Whether a checkbox or radio item is now checked, unset for other
+          items
+      id:
+        type: string
+        description: >
+          The item's Fluent id, or placeholder: and the name of a prompt
+          placeholder in the experimental prompt menu
+      menu: &actions_toolbar_menu
+        type: string
+        description: >
+          Which menu: options_button (the bar's … button), context (a
+          right-click on the bar) or toolbar_menu (Show Suggestions in the
+          menu listing the toolbars)
+
+  actions_toolbar_menu_shown:
+    type: event
+    description: |
+      Recorded when one of the suggestions toolbar's menus opens.
+    bugs: *actions_toolbar_bugs
+    data_reviews: *actions_toolbar_data_reviews
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      button:
+        type: string
+        description: >
+          The source of the button a right-click opened it on, local, model
+          or suggest, or none
+      experimental:
+        type: boolean
+        description: >
+          Whether it includes the experimental items
+      menu: *actions_toolbar_menu
+
+  actions_toolbar_shown:
+    type: event
+    description: |
+      Recorded when the suggestions toolbar shows a different set of buttons
+      for the page, like the button asking for suggestions and then the
+      suggestions themselves.
+    bugs: *actions_toolbar_bugs
+    data_reviews: *actions_toolbar_data_reviews
+    data_sensitivity:
+      - interaction
+      - web_activity
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      cached:
+        type: boolean
+        description: >
+          Whether the model's suggestions are ones asked for on an earlier
+          view of the page, rather than a new request
+      count: *actions_toolbar_count
+      ids:
+        type: string
+        description: >
+          Comma-separated id of each button in order: its Fluent id for an
+          action found on the device or the button asking for suggestions,
+          and for a model's suggestion the first 4 hex digits of the SHA-256
+          of its label, trimmed and lowercased, so common suggestions can be
+          counted without their text
+      page_kind: *actions_toolbar_page_kind
+      sources:
+        type: string
+        description: >
+          Comma-separated source of each button in order: local (found on the
+          device), model, or suggest (the button asking for suggestions)
+      surface: *actions_toolbar_surface
+      types:
+        type: string
+        description: >
+          Comma-separated type of each button in order, like chat, search,
+          smart_page, watch or jump, or suggest
+
+  actions_toolbar_visibility:
+    type: event
+    description: |
+      Recorded when the suggestions toolbar is set to always or never show.
+    bugs: *actions_toolbar_bugs
+    data_reviews: *actions_toolbar_data_reviews
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      source:
+        type: string
+        description: >
+          Which control set it, toolbar_menu, options_menu or sidebar_menu, or
+          other for Settings and anything else changing the pref
+      visible:
+        type: boolean
+        description: >
+          Whether the bar now shows
+
+  actions_toolbar_visible:
+    type: boolean
+    lifetime: application
+    description: |
+      Whether the user has the suggestions toolbar set to always show, as
+      set by the `browser.smartwindow.actionsToolbar.visible` pref.
+    bugs: *actions_toolbar_bugs
+    data_reviews: *actions_toolbar_data_reviews
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never

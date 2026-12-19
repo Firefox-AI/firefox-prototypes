@@ -59,6 +59,8 @@ const lazy = XPCOMUtils.declareLazy({
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
   skipReason:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs",
+  SmartActionsGlean:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsGlean.sys.mjs",
   SmartActionsMenu:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsMenu.sys.mjs",
   SuggestionRequests:
@@ -162,6 +164,13 @@ class ToolbarWindow {
    * @type {?string}
    */
   page = null;
+  /**
+   * The page's request when the bar entered the page, whose suggestions were
+   * asked for on an earlier view.
+   *
+   * @type {?SuggestionRequest}
+   */
+  viewRequest = null;
 
   /**
    * @param {ChromeWindow} win
@@ -280,6 +289,7 @@ class ToolbarWindow {
   reset({ keepAnswers = false } = {}) {
     this.#requests?.clear({ keepAnswers });
     this.#sidebarAllocation = null;
+    this.viewRequest = null;
     this.page = null;
   }
 
@@ -411,6 +421,9 @@ function canShow(win) {
  * @returns {?Promise<unknown>} The action's result, if started.
  */
 function runAction(browser, action, event) {
+  if (action.busy) {
+    return null;
+  }
   const key = action.l10nId ?? action.label;
   if (!runningActions.has(browser)) {
     runningActions.set(browser, new Set());
@@ -440,8 +453,14 @@ function addOptions(doc) {
   };
   popup.addEventListener("popupshowing", event => {
     if (event.target == popup) {
-      popup.replaceChildren(lazy.SmartActionsMenu.createOptionsItems(popup));
-      setOpen(popup.anchorNode == button);
+      const fromButton = popup.anchorNode == button;
+      popup.replaceChildren(
+        lazy.SmartActionsMenu.createOptionsItems(
+          popup,
+          fromButton ? "options_button" : "context"
+        )
+      );
+      setOpen(fromButton);
     }
   });
   popup.addEventListener("popuphidden", event => {
@@ -649,22 +668,37 @@ function suggest(
     contextKey(tab.linkedBrowser),
     tab,
     async (signal, request) => {
+      const browser = tab.linkedBrowser;
       request.types = askableTypes(win);
-      request.skipped = lazy.skipReason(tab.linkedBrowser, automatic);
-      if (request.skipped) {
-        lazy.console.debug("Not asking the model:", request.skipped);
-        return [];
-      }
+      request.skipped = lazy.skipReason(browser, automatic);
+      const kind = pageKind(browser);
+      let failure;
+      let suggestions;
       const start = ChromeUtils.now();
       try {
-        return await requestSuggestions(tab, signal, request);
+        if (request.skipped) {
+          lazy.console.debug("Not asking the model:", request.skipped);
+          return [];
+        }
+        suggestions = await requestSuggestions(tab, signal, request);
+        return suggestions;
       } catch (error) {
+        failure = error;
         if (!signal.aborted) {
           lazy.console.error("Failed to suggest smart actions:", error);
         }
         throw error;
       } finally {
-        request.durationMs = Math.round(ChromeUtils.now() - start);
+        if (!request.skipped) {
+          request.durationMs = Math.round(ChromeUtils.now() - start);
+        }
+        lazy.SmartActionsGlean.recordRequest(request, {
+          aborted: signal.aborted,
+          automatic,
+          error: failure,
+          pageKind: kind,
+          suggestions,
+        });
       }
     },
     delayMs
@@ -743,6 +777,56 @@ function requestAction(state, request) {
 }
 
 /**
+ * @param {MouseEvent} event - A click on a moz-button.
+ * @returns {"keyboard"|"pointer"} How it was clicked, since a keyboard
+ *   activation's click has no detail.
+ */
+function clickInput(event) {
+  return event.detail ? "pointer" : "keyboard";
+}
+
+/**
+ * @param {MozBrowser} browser
+ * @returns {string} What the page declares it is, for telemetry.
+ */
+function pageKind(browser) {
+  return pageInfo(browser, redrawWindow).kind ?? "none";
+}
+
+/**
+ * Runs an action for a click and records the click.
+ *
+ * @param {MozBrowser} browser - The browser whose page the action is for.
+ * @param {ToolbarAction} action
+ * @param {MouseEvent} event - The click.
+ * @param {object} click
+ * @param {number} click.count - How many actions show.
+ * @param {number} click.position - The action's position, from 1.
+ * @param {"bar"|"sidebar"} click.surface - Where it was clicked.
+ * @returns {?Promise<unknown>} The action's result, if started.
+ */
+function clickAction(browser, action, event, { count, position, surface }) {
+  // The sidebar's starters run their action as a plain click.
+  const run = runAction(browser, action, surface == "bar" ? event : undefined);
+  // Not while it's busy or still running from the last click.
+  if (run) {
+    lazy.SmartActionsGlean.recordClick(
+      action,
+      {
+        count,
+        input: clickInput(event),
+        pageKind: pageKind(browser),
+        position,
+        surface,
+        win: browser.documentGlobal,
+      },
+      run
+    );
+  }
+  return run;
+}
+
+/**
  * @param {Document} doc
  * @returns {MozButton} A toolbar button running its current action.
  */
@@ -759,7 +843,14 @@ function createButton(doc) {
     ) {
       return;
     }
-    runAction(doc.defaultView.gBrowser.selectedBrowser, action, event);
+    const buttons = [
+      ...button.parentNode.querySelectorAll(":scope > moz-button"),
+    ];
+    clickAction(doc.defaultView.gBrowser.selectedBrowser, action, event, {
+      count: buttons.length,
+      position: buttons.indexOf(button) + 1,
+      surface: "bar",
+    });
   };
   button.addEventListener("click", onClick);
   button.addEventListener("auxclick", onClick);
@@ -991,6 +1082,7 @@ export const SmartActionsToolbar = {
     // Read for their onUpdate, which observes each pref once read.
     lazy.blockedKinds;
     lazy.modelTypes;
+    lazy.SmartActionsGlean.updateSettings();
     windowStates.set(win, new ToolbarWindow(win));
     addOptions(win.document);
     this.update(win);
@@ -1075,6 +1167,9 @@ export const SmartActionsToolbar = {
       }
     }
     const request = page ? state.requests.get(page) : null;
+    if (enteredPage) {
+      state.viewRequest = request;
+    }
     // A page left waiting by a pause asks once the pause ends.
     if (
       page &&
@@ -1111,6 +1206,10 @@ export const SmartActionsToolbar = {
     if (!(await render(win, actions))) {
       return;
     }
+    lazy.SmartActionsGlean.recordShown(win, page, actions, {
+      cached: request === state.viewRequest,
+      pageKind: pageKind(browser),
+    });
     if (request?.suggestions && !request.skipped && !request.error) {
       state.publishSidebarAllocation(page, sidebar);
     }
@@ -1138,13 +1237,56 @@ export const SmartActionsToolbar = {
   },
 
   /**
+   * Counts the sidebar's own journey starter in the toolbar's telemetry, as
+   * the bar's journey would be, while page suggestions show in the sidebar.
+   *
+   * @param {ChromeWindow} win
+   * @param {object} [options]
+   * @param {boolean} [options.clicked] - Whether it was clicked, rather than
+   *   shown.
+   */
+  recordSidebarJourney(win, { clicked = false } = {}) {
+    const browser = win.gBrowser.selectedBrowser;
+    const page = contextKey(browser);
+    if (this.suggestionsMode(win) != "sidebar" || !page) {
+      return;
+    }
+    /** @type {ToolbarAction} */
+    const journey = {
+      l10nId: "smart-actions-resume-journey",
+      run: () => {},
+      source: "local",
+      type: "resume",
+    };
+    const kind = pageKind(browser);
+    if (clicked) {
+      lazy.SmartActionsGlean.recordClick(
+        journey,
+        {
+          count: 1,
+          pageKind: kind,
+          position: 1,
+          slot: "sidebar_journey",
+          surface: "sidebar",
+          win,
+        },
+        null
+      );
+    } else {
+      lazy.SmartActionsGlean.recordShown(win, page, [journey], {
+        cached: false,
+        pageKind: kind,
+        slot: "sidebar_journey",
+        surface: "sidebar",
+      });
+    }
+  },
+
+  /**
    * @param {"toolbar"|"sidebar"} mode - Where to show page suggestions.
    */
   setSuggestionsMode(mode) {
-    Services.prefs.setBoolPref(
-      "browser.smartwindow.actionsToolbar.visible",
-      mode == "toolbar"
-    );
+    lazy.SmartActionsGlean.setVisible(mode == "toolbar", "sidebar_menu");
   },
 
   /**
@@ -1177,6 +1319,7 @@ export const SmartActionsToolbar = {
       state.requests.forget(page);
     }
     const request = state.requests.get(page);
+    const cached = !!request?.suggestions && !request.skipped;
     if (request?.loading) {
       await state.requests.settled(page);
     } else if (
@@ -1204,11 +1347,21 @@ export const SmartActionsToolbar = {
     // Only chats, which look like the sidebar's own starters without icons.
     const allChats = actions.every(isChat);
     const { document } = win;
+    lazy.SmartActionsGlean.recordShown(win, page, actions, {
+      cached,
+      pageKind: pageKind(browser),
+      surface: "sidebar",
+    });
     return Promise.all(
-      actions.map(async action => ({
+      actions.map(async (action, index) => ({
         iconSrc: allChats ? undefined : action.iconSrc,
         popup: action.popup,
-        run: () => runAction(browser, action),
+        run: (/** @type {MouseEvent} */ event) =>
+          clickAction(browser, action, event, {
+            count: actions.length,
+            position: index + 1,
+            surface: "sidebar",
+          }),
         text: await actionLabel(document, action),
         type: "action",
       }))

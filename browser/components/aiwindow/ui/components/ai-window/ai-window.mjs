@@ -1647,6 +1647,7 @@ export class AIWindow extends MozLitElement {
           sources[lazy.STARTER_SOURCE.RESUME] = {
             items: [lazy.ResumeActivity.journeyStarter(journey)],
           };
+          lazy.SmartActionsToolbar.recordSidebarJourney(toolbarWin);
         }
       }
 
@@ -2915,6 +2916,11 @@ export class AIWindow extends MozLitElement {
       // The suggestions toolbar records its own clicks.
       if (!fromToolbar) {
         this.#recordQuickPromptClicked("resume");
+        if (pageTab) {
+          lazy.SmartActionsToolbar.recordSidebarJourney(this.#topChromeWindow, {
+            clicked: true,
+          });
+        }
       }
       if (this.#resumeActivityMemoriesEnabled) {
         try {

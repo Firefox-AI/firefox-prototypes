@@ -190,6 +190,16 @@ function suggestionLabels(win) {
   return suggestionButtons(win).map(button => button.label);
 }
 
+/**
+ * @param {string} name - The smart_window event, like actionsToolbarShown.
+ * @returns {object[]} Its recorded extras.
+ */
+function recorded(name) {
+  return (
+    Glean.smartWindow[name].testGetValue()?.map(({ extra }) => extra) ?? []
+  );
+}
+
 function loadInTab(tab, uriString) {
   return BrowserTestUtils.loadURIString({
     browser: tab.linkedBrowser,

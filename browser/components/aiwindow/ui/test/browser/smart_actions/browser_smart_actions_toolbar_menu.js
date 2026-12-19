@@ -215,6 +215,7 @@ describe("Smart actions toolbar menu", () => {
     Assert.equal(copied.template, "Suggest for {url}", "Has the template once");
     Assert.equal(record.values.url, second, "Has what filled it in");
     Assert.equal(record.prompt, `Suggest for ${second}`, "Has what was sent");
+    Assert.equal(typeof record.flowId, "string", "Joins its telemetry");
     Assert.equal(
       record.parameters.response_format.json_schema.name,
       "SmartActions",
