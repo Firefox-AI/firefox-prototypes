@@ -136,6 +136,45 @@ describe("Monitor panel create view", () => {
     );
   });
 
+  it("creates the monitor from the source showCreateForm is given", async () => {
+    const createMonitor = sandbox
+      .stub(MonitorAgent, "createMonitor")
+      .resolves("id-1");
+    const shown = BrowserTestUtils.waitForEvent(
+      win.document.getElementById("mainPopupSet"),
+      "popupshown"
+    );
+
+    MonitorPanel.showCreateForm(win, {
+      condition: "The price drops",
+      source: "suggestions_bar",
+    });
+
+    const contents = (await shown).target.querySelector("agent-monitor-panel");
+    await TestUtils.waitForCondition(() => contents.view === "create");
+    await contents.updateComplete;
+    contents.shadowRoot.querySelector("agent-monitor-item").dispatchEvent(
+      new win.CustomEvent("agent-monitor-item:submit", {
+        detail: {
+          mode: "create",
+          monitorName: "Ticket price",
+          condition: "The price drops",
+          watchUrls: ["https://example.com/"],
+          schedule: { frequency: "weekly", time: "09:30", weekday: 3 },
+        },
+        bubbles: true,
+        composed: true,
+      })
+    );
+
+    await TestUtils.waitForCondition(() => contents.view === "list");
+    Assert.equal(
+      createMonitor.firstCall.args[0].source,
+      "suggestions_bar",
+      "The monitor is recorded as created from where the form was opened"
+    );
+  });
+
   // The callout's primary button.
   it("opens from the OPEN_SMARTWINDOW_MONITOR_CREATE special message action", async () => {
     const showCreateForm = sandbox.stub(AIWindowUI, "showMonitorCreateForm");

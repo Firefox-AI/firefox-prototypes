@@ -3075,8 +3075,8 @@ smart_window:
         type: string
         description: >
           Surface the request came from: in_line_chat (chat card),
-          toolbar_panel, about_page (about:smartwindowtasks) or unknown.
-          Tests record test.
+          toolbar_panel, about_page (about:smartwindowtasks), suggestions_bar
+          (a watch the suggestions toolbar offered) or unknown. Tests record test.
       chat_id: *chat_id
       message_seq: *message_seq
       monitors: &agentic_action_monitors
