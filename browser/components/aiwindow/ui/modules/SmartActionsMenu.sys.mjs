@@ -18,7 +18,6 @@ const PREFS = {
   blockedActions: "browser.smartwindow.actionsToolbar.blockedActions",
   continueChat: "browser.smartwindow.actionsToolbar.continueChat",
   disabledActions: "browser.smartwindow.actionsToolbar.disabledActions",
-  // TODO: Bug 2104010 - off by default before the toolbar is offered to users
   experimental: "browser.smartwindow.actionsToolbar.experimental",
   experimentalMenu: "browser.smartwindow.actionsToolbar.experimentalMenu",
   localActions: "browser.smartwindow.actionsToolbar.localActions",

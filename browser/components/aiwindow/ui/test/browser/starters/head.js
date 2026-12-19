@@ -9,6 +9,9 @@ Services.scriptloader.loadSubScript(
   this
 );
 
+// The sidebar's own starters, which give way to the suggestions toolbar's.
+useFilePrefs([["browser.smartwindow.actionsToolbar.enabled", false]]);
+
 // Turns memories off for the file, so resume cards only load where a test
 // turns memories on.
 const MEMORIES_OFF_PREFS = [

@@ -56,6 +56,7 @@ const lazy = XPCOMUtils.declareLazy({
   MAX_SIDEBAR_STARTERS:
     "moz-src:///browser/components/aiwindow/ui/modules/StarterSlots.sys.mjs",
   MODEL_FEATURES: "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
+  NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
   parsePrefList:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
@@ -110,6 +111,10 @@ const lazy = XPCOMUtils.declareLazy({
   enabled: {
     pref: "browser.smartwindow.actionsToolbar.enabled",
     onUpdate: () => SmartActionsToolbar.updateAll(),
+  },
+  experimental: {
+    pref: "browser.smartwindow.actionsToolbar.experimental",
+    onUpdate: () => refreshBarsAndSidebars(),
   },
   modelTypes: {
     pref: "browser.smartwindow.actionsToolbar.modelTypes",
@@ -1070,6 +1075,7 @@ export const SmartActionsToolbar = {
     // Read for their onUpdate, which observes each pref once read.
     lazy.blockedKinds;
     lazy.customPrompts;
+    lazy.experimental;
     lazy.modelTypes;
     lazy.SmartActionsGlean.updateSettings();
     windowStates.set(win, new ToolbarWindow(win));
@@ -1127,6 +1133,11 @@ export const SmartActionsToolbar = {
     }
     const tab = win.gBrowser.selectedTab;
     const browser = tab.linkedBrowser;
+    if (isSmartWindow(win)) {
+      lazy.NimbusFeatures.smartActionsToolbar.recordExposureEvent({
+        once: true,
+      });
+    }
     const mode = this.suggestionsMode(win);
     const listen = mode == "toolbar";
     state.followNavigation(listen);

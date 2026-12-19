@@ -3,6 +3,10 @@
 
 "use strict";
 
+const { NimbusTestUtils } = ChromeUtils.importESModule(
+  "resource://testing-common/NimbusTestUtils.sys.mjs"
+);
+
 describe("Smart actions toolbar telemetry", () => {
   const page = useFeaturesWindow();
   usePrefs({ clear: [[PROMPT_PREF]] });
@@ -444,5 +448,38 @@ describe("Smart actions toolbar telemetry", () => {
         "The skipped request is recorded"
       );
     });
+  });
+
+  it("records exposure for a Smart Window once enrolled", async () => {
+    const unenroll = await NimbusTestUtils.enrollWithFeatureConfig({
+      featureId: "smartActionsToolbar",
+      value: { modelTypes: "chat,watch" },
+    });
+    onTestFinished(unenroll);
+    Assert.equal(
+      Services.prefs.getStringPref(
+        "browser.smartwindow.actionsToolbar.modelTypes"
+      ),
+      "chat,watch",
+      "The rollout sets the model's types"
+    );
+    // Nimbus records it once per session, and not in every build's Glean.
+    const exposure = sinon.spy(
+      NimbusFeatures.smartActionsToolbar,
+      "recordExposureEvent"
+    );
+    onTestFinished(() => exposure.restore());
+
+    await loadInTab(page.tab, newPageUrl());
+
+    await TestUtils.waitForCondition(
+      () => exposure.called,
+      "Waiting for the exposure"
+    );
+    Assert.deepEqual(
+      exposure.firstCall.args,
+      [{ once: true }],
+      "Records the toolbar's exposure once per session"
+    );
   });
 });

@@ -22,6 +22,9 @@ const OTHER_URL = "https://example.org/";
 useFilePrefs([
   ...RESUME_ACTIVITY_PREFS,
   [SIDEBAR_JOURNEYS_PREF, true],
+  // The sidebar's own journey starter, which gives way to the suggestions
+  // toolbar's.
+  ["browser.smartwindow.actionsToolbar.enabled", false],
   // Navigating would start the semantic history engine (bug 2047325).
   ["places.semanticHistory.smartwindow.featureGate", false],
 ]);

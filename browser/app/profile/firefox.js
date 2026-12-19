@@ -2493,9 +2493,14 @@ pref("browser.smartwindow.actionsToolbar.blockedActions", "");
 pref("browser.smartwindow.actionsToolbar.blockedKinds", "");
 pref("browser.smartwindow.actionsToolbar.continueChat", true);
 pref("browser.smartwindow.actionsToolbar.disabledActions", "");
-pref("browser.smartwindow.actionsToolbar.enabled", false);
+pref("browser.smartwindow.actionsToolbar.enabled", true);
+#ifdef NIGHTLY_BUILD
 pref("browser.smartwindow.actionsToolbar.experimental", true);
 pref("browser.smartwindow.actionsToolbar.experimentalMenu", true);
+#else
+pref("browser.smartwindow.actionsToolbar.experimental", false);
+pref("browser.smartwindow.actionsToolbar.experimentalMenu", false);
+#endif
 pref("browser.smartwindow.actionsToolbar.localActions", true);
 pref("browser.smartwindow.actionsToolbar.logLevel", "Error");
 pref("browser.smartwindow.actionsToolbar.metadataListLength", 3);

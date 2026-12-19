@@ -594,9 +594,11 @@ describe("Smart actions toolbar menu", () => {
 
       await chooseItem(menu, "smart-actions-experimental");
 
+      // The answer lacks the types the model can now suggest.
+      await waitForSuggestButton(page.win);
       const reopened = await openMenu(page.win, button);
       Assert.ok(
-        shownItems(reopened).includes("smart-actions-menu-copy-action"),
+        shownItems(reopened).includes("smart-actions-menu-copy-details"),
         "The experimental items are shown"
       );
       const hidden = BrowserTestUtils.waitForPopupEvent(reopened, "hidden");
