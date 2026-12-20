@@ -692,6 +692,45 @@ smart-actions-saved-journeys =
 smart-actions-saved-stats =
     .label = Suggestions saved you { $parts }
     .tooltiptext = What suggestions saved you so far
+# Above an odometer, in a panel the toolbar's totals open, of how far the
+# suggestions toolbar's shortcuts moved the user, one dial per kind.
+smart-actions-odometer-heading = Suggestions moved you
+# The rest of each dial, after its number.
+# Variables:
+#   $value (Number) - The dial's number.
+smart-actions-odometer-screens =
+    { $value ->
+        [one] screen down
+       *[other] screens down
+    }
+# Variables:
+#   $value (Number) - The dial's number.
+smart-actions-odometer-presses =
+    { $value ->
+        [one] press of Back
+       *[other] presses of Back
+    }
+# Variables:
+#   $value (Number) - The dial's number.
+smart-actions-odometer-minutes =
+    { $value ->
+        [one] minute of video ahead
+       *[other] minutes of video ahead
+    }
+# Variables:
+#   $value (Number) - The dial's number.
+smart-actions-odometer-grouped =
+    { $value ->
+        [one] tab grouped
+       *[other] tabs grouped
+    }
+# Variables:
+#   $value (Number) - The dial's number.
+smart-actions-odometer-journeys =
+    { $value ->
+        [one] tab brought back
+       *[other] tabs brought back
+    }
 # A disabled item at the top of the suggestions toolbar's menu.
 # Variables:
 #   $parts (String) - As in smart-actions-saved-stats.

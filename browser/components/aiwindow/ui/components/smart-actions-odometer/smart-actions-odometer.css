@@ -1,0 +1,145 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+:host {
+  --odometer-row: 1.25em;
+  display: block;
+}
+
+.odometer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-medium);
+  max-inline-size: 32em;
+  padding: var(--space-medium);
+}
+
+h2 {
+  font-size: var(--font-size-large);
+  font-weight: var(--font-weight-bold);
+  margin: 0;
+}
+
+.dials {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-small);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dial {
+  align-items: center;
+  background-color: var(--background-color-box);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--border-radius-circle);
+  display: flex;
+  gap: var(--space-small);
+  padding-block: var(--space-xsmall);
+  padding-inline: var(--space-medium);
+}
+
+.icon {
+  -moz-context-properties: fill;
+  fill: var(--color-accent-primary);
+  height: var(--icon-size);
+  width: var(--icon-size);
+}
+
+.number {
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-bold);
+}
+
+.wheel {
+  display: inline-block;
+  height: var(--odometer-row);
+  line-height: var(--odometer-row);
+  overflow: hidden;
+}
+
+.strip {
+  display: flex;
+  flex-direction: column;
+  transform: translateY(calc(-1 * (var(--turns) * 10 + var(--digit)) * var(--odometer-row)));
+}
+
+.unit {
+  color: var(--text-color-deemphasized);
+}
+
+.sr-only {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Each wheel rolls in from zero, the right ones turning more, a beat after
+     the dial before. */
+  .strip {
+    animation: roll calc(900ms + var(--turns) * 250ms) cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+    animation-delay: calc(var(--dial) * 180ms + var(--wheel) * 40ms);
+  }
+
+  /* Then the icon nudges the way that dial moved the user. */
+  .icon {
+    animation: var(--nudge) 500ms ease-in-out;
+    animation-delay: calc(var(--dial) * 180ms + 1200ms);
+  }
+
+  .dial[data-nudge="down"] {
+    --nudge: nudge-down;
+  }
+
+  .dial[data-nudge="back"] {
+    --nudge: nudge-back;
+  }
+
+  .dial[data-nudge="forward"],
+  .dial[data-nudge="sideways"] {
+    --nudge: nudge-forward;
+  }
+
+  .dial[data-nudge="around"] {
+    --nudge: nudge-around;
+  }
+}
+
+@keyframes roll {
+  from {
+    transform: translateY(0);
+  }
+}
+
+@keyframes nudge-down {
+  50% {
+    transform: translateY(3px);
+  }
+}
+
+@keyframes nudge-back {
+  50% {
+    transform: translateX(-3px);
+  }
+}
+
+@keyframes nudge-forward {
+  50% {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes nudge-around {
+  50% {
+    transform: rotate(-45deg);
+  }
+}

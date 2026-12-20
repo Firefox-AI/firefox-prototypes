@@ -111,6 +111,8 @@ browser.jar:
   content/browser/aiwindow/components/smartwindow-group-tabs.mjs    (components/smartwindow-group-tabs/smartwindow-group-tabs.mjs)
   content/browser/aiwindow/components/smartwindow-heading.css       (components/smartwindow-heading/smartwindow-heading.css)
   content/browser/aiwindow/components/smartwindow-heading.mjs       (components/smartwindow-heading/smartwindow-heading.mjs)
+  content/browser/aiwindow/components/smart-actions-odometer.css    (components/smart-actions-odometer/smart-actions-odometer.css)
+  content/browser/aiwindow/components/smart-actions-odometer.mjs    (components/smart-actions-odometer/smart-actions-odometer.mjs)
   content/browser/aiwindow/components/smartwindow-more-menu.css     (components/smartwindow-more-menu/smartwindow-more-menu.css)
   content/browser/aiwindow/components/smartwindow-more-menu.mjs     (components/smartwindow-more-menu/smartwindow-more-menu.mjs)
   content/browser/aiwindow/components/smartwindow-onboarding.css    (components/smartwindow-onboarding/smartwindow-onboarding.css)

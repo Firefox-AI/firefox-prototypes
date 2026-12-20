@@ -10,6 +10,9 @@
 /** @import { ToolbarAction } from "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsCatalog.sys.mjs" */
 
 const STATS_PREF = "browser.smartwindow.actionsToolbar.savedStats";
+const ODOMETER_PANEL_ID = "smart-actions-odometer-panel";
+const ODOMETER_URL =
+  "chrome://browser/content/aiwindow/components/smart-actions-odometer.mjs";
 // Totals worth a word of celebration.
 const MILESTONES = [10, 25, 50, 100, 250, 500, 1000];
 
@@ -170,6 +173,47 @@ export const SmartActionsSaved = {
   },
 
   /**
+   * Opens a panel under the button with an odometer of the totals, rolling
+   * up each time it opens.
+   *
+   * @param {?Element} anchor - The button that opens it.
+   */
+  async showOdometer(anchor) {
+    if (!anchor) {
+      return;
+    }
+    const doc = anchor.ownerDocument;
+    const win = doc.defaultView;
+    if (!win.customElements.get("smart-actions-odometer")) {
+      const script = doc.createElementNS(
+        "http://www.w3.org/1999/xhtml",
+        "script"
+      );
+      script.type = "module";
+      script.src = ODOMETER_URL;
+      doc.head.append(script);
+      await win.customElements.whenDefined("smart-actions-odometer");
+    }
+    let panel = doc.getElementById(ODOMETER_PANEL_ID);
+    if (!panel) {
+      panel = doc.createXULElement("panel");
+      panel.id = ODOMETER_PANEL_ID;
+      panel.setAttribute("type", "arrow");
+      panel.setAttribute("role", "dialog");
+      doc.getElementById("mainPopupSet").append(panel);
+    }
+    panel.replaceChildren(doc.createElement("smart-actions-odometer"));
+    panel.openPopup(anchor, "bottomleft topleft");
+  },
+
+  /**
+   * @returns {typeof EMPTY_STATS} The totals so far, for the odometer.
+   */
+  totals() {
+    return readStats();
+  },
+
+  /**
    * @param {Document} doc
    * @returns {Promise<?ToolbarAction>} What the shortcuts have saved so far,
    *   for the full-page assistant, which has no page to suggest for.
@@ -211,7 +255,9 @@ export const SmartActionsSaved = {
       iconSrc: "chrome://browser/skin/smart-window-simplified.svg",
       l10nArgs: { parts },
       l10nId: "smart-actions-saved-stats",
-      run: () => {},
+      popup: "dialog",
+      run: event =>
+        this.showOdometer(event?.target?.closest("moz-button") ?? null),
       source: "local",
       type: "saved_stats",
     };
