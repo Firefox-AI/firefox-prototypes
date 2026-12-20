@@ -42,6 +42,8 @@ const lazy = XPCOMUtils.declareLazy({
   ResumeActivity:
     "moz-src:///browser/components/aiwindow/ui/modules/ResumeActivity.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
+  SmartActionsSaved:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSaved.sys.mjs",
   SmartWindowAvailability:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartWindowAvailability.sys.mjs",
   tabManagementService:
@@ -357,6 +359,8 @@ function backToResultsAction(browser) {
     iconSrc: "chrome://browser/skin/back.svg",
     l10nId: "smart-actions-back-to-results",
     run: () => {
+      // Each entry, the page's own #anchors too, is a press of Back saved.
+      lazy.SmartActionsSaved.recordBack(history.index - index);
       browser.gotoIndex(index);
       browser.focus();
     },

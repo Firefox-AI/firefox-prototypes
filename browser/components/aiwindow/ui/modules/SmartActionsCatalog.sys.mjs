@@ -15,6 +15,9 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
  * @property {boolean} [busy] - Whether clicking it does nothing until its
  *   work finishes. The button keeps the focus, unlike a disabled one.
  * @property {boolean} [disabled] - Whether the button can't be clicked.
+ * @property {{frames: (doc: Document) => Promise<string[]>, key: string}}
+ *   [countUp] - The labels a number in the label counts up through as
+ *   the button appears, once per key.
  * @property {string} [iconSrc] - Icon shown before the label.
  * @property {object} [l10nArgs] - Arguments for l10nId.
  * @property {string} [l10nId] - Fluent id for the button's text or tooltip.

@@ -45,6 +45,8 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs",
   SmartActionsGlean:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsGlean.sys.mjs",
+  SmartActionsSaved:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSaved.sys.mjs",
   SmartActionsToolbar:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsToolbar.sys.mjs",
   console: () =>
@@ -240,6 +242,20 @@ export const SmartActionsMenu = {
   createOptionsItems(popup, menu) {
     const win = popup.documentGlobal;
     const items = win.MozXULElement.parseXULToFragment(OPTIONS_MARKUP);
+    const doc = popup.ownerDocument;
+    const saved = doc.createXULElement("menuitem");
+    saved.disabled = true;
+    saved.hidden = true;
+    saved.className = "smart-actions-menu-saved";
+    const savedSeparator = doc.createXULElement("menuseparator");
+    savedSeparator.hidden = true;
+    items.prepend(saved, savedSeparator);
+    lazy.SmartActionsSaved.savedSoFar(doc).then(parts => {
+      if (parts) {
+        doc.l10n.setAttributes(saved, "smart-actions-menu-saved", { parts });
+        saved.hidden = savedSeparator.hidden = false;
+      }
+    });
     setupVisibility(items, "options_menu");
     items.querySelector("[data-pref=experimental]").hidden =
       !prefValues.experimentalMenu;

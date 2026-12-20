@@ -545,6 +545,27 @@ smart-actions-jump-recipe =
 smart-actions-jump-steps =
     .label = Jump to the steps
     .tooltiptext = Scroll to the first step
+# The parts of smart-actions-saved-stats and smart-actions-menu-saved, joined
+# as a list.
+# Variables:
+#   $presses (Number) - How many presses of Back going back to search results saved.
+smart-actions-saved-presses =
+    { $presses ->
+        [one] 1 press of Back
+       *[other] { $presses } presses of Back
+    }
+# Shown on the full-page assistant, which has no page to suggest for.
+# Variables:
+#   $parts (String) - A list of what was saved, like “7 screens, 12 minutes of
+#     video and 2 presses of Back”.
+smart-actions-saved-stats =
+    .label = Suggestions saved you { $parts }
+    .tooltiptext = What suggestions saved you so far
+# A disabled item at the top of the suggestions toolbar's menu.
+# Variables:
+#   $parts (String) - As in smart-actions-saved-stats.
+smart-actions-menu-saved =
+    .label = Saved so far: { $parts }
 smart-actions-back-to-results =
     .label = Back to results
     .tooltiptext = Go back to the search results this page came from

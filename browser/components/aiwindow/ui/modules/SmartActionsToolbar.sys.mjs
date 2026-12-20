@@ -46,6 +46,8 @@ const TOOLBAR_ID = "smart-actions-toolbar";
 const lazy = XPCOMUtils.declareLazy({
   AIWindow:
     "moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs",
+  AIWINDOW_URL:
+    "moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs",
   AIWindowUI:
     "moz-src:///browser/components/aiwindow/ui/modules/AIWindowUI.sys.mjs",
   ASRouter: "resource:///modules/asrouter/ASRouter.sys.mjs",
@@ -67,6 +69,8 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsGlean.sys.mjs",
   SmartActionsMenu:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsMenu.sys.mjs",
+  SmartActionsSaved:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSaved.sys.mjs",
   SuggestionRequests:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs",
   console: () =>
@@ -944,6 +948,36 @@ async function actionTexts(doc, actions) {
   });
 }
 
+/**
+ * Counts the numbers in the button's label up, once per count.
+ *
+ * @param {MozButton} button
+ * @param {ToolbarAction} action
+ */
+async function countUp(button, action) {
+  const { frames, key } = action.countUp;
+  const win = button.documentGlobal;
+  if (button.dataset.countedUp == key || win.gReduceMotion) {
+    return;
+  }
+  button.dataset.countedUp = key;
+  const labels = await frames(button.ownerDocument);
+  if (labels.length < 2) {
+    return;
+  }
+  button.removeAttribute("data-l10n-id");
+  for (const [index, label] of labels.entries()) {
+    if (button.smartAction?.countUp?.key != key) {
+      return;
+    }
+    button.label = label;
+    // Quick at first, slowing as it nears the total.
+    await new Promise(resolve =>
+      win.setTimeout(resolve, 30 + (index * index * 4) / labels.length)
+    );
+  }
+}
+
 /** @type {WeakMap<Element, number>} How often each toolbar was drawn. */
 const draws = new WeakMap();
 
@@ -1047,6 +1081,9 @@ async function render(win, actions) {
       });
     } else {
       button.removeAttribute("data-l10n-id");
+    }
+    if (action.countUp) {
+      countUp(button, action);
     }
   });
   const removed = buttons.slice(actions.length);
@@ -1193,7 +1230,13 @@ export const SmartActionsToolbar = {
       return;
     }
     if (!page) {
-      render(win);
+      // The full-page assistant has no page to suggest for, so it shows what
+      // the shortcuts saved.
+      const stats =
+        listen &&
+        browser.currentURI.spec.startsWith(lazy.AIWINDOW_URL) &&
+        (await lazy.SmartActionsSaved.statsAction(win.document));
+      render(win, stats ? [stats] : undefined);
       return;
     }
     const { local, bar, sidebar } = allocateSuggestions(browser, request);
