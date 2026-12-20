@@ -2513,6 +2513,7 @@ pref("browser.smartwindow.actionsToolbar.pageInfoRetries", 4);
 pref("browser.smartwindow.actionsToolbar.pageInfoWaitMs", 500);
 pref("browser.smartwindow.actionsToolbar.refreshDelayMs", 400);
 pref("browser.smartwindow.actionsToolbar.sidebarMenu", true);
+pref("browser.smartwindow.actionsToolbar.pageTextSites", "youtube.com");
 pref("browser.smartwindow.actionsToolbar.skipPlaceholders", "page_text,page_anchors");
 pref("browser.smartwindow.actionsToolbar.suggestionCache", 50);
 pref("browser.smartwindow.actionsToolbar.visible", true);

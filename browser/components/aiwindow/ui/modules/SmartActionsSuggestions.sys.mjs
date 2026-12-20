@@ -91,6 +91,12 @@ const lazy = XPCOMUtils.declareLazy({
   metadataTextLength: {
     pref: "browser.smartwindow.actionsToolbar.metadataTextLength",
   },
+  // Sites whose page text is sent even while page_text is skipped, like
+  // YouTube, whose page text is the video's transcript.
+  pageTextSites: {
+    pref: "browser.smartwindow.actionsToolbar.pageTextSites",
+    transform: value => parsePrefList(value),
+  },
 });
 
 /**
@@ -206,6 +212,37 @@ function metadataLines(metadata, first = []) {
  * @param {string} pref - Comma-separated preference value.
  * @returns {Set<string>} The nonempty entries.
  */
+// How long a YouTube watch page gets to draw its transcript's button before
+// its page text is read.
+const YOUTUBE_SETTLE_MS = 3000;
+
+/**
+ * @param {nsIURI} uri
+ * @returns {boolean} Whether it's a YouTube video's watch page.
+ */
+function isWatchPage(uri) {
+  return (
+    ["www.youtube.com", "youtube.com"].includes(uri.host) &&
+    uri.filePath == "/watch"
+  );
+}
+
+/**
+ * @param {MozTabbrowserTab} tab
+ * @returns {boolean} Whether the tab's site sends its page text even while
+ *   page_text is skipped.
+ */
+function sendsPageText(tab) {
+  try {
+    return lazy.pageTextSites.has(
+      Services.eTLD.getBaseDomain(tab.linkedBrowser.currentURI)
+    );
+  } catch {
+    // No site, like an IP address.
+    return false;
+  }
+}
+
 export function parsePrefList(pref) {
   return new Set(
     pref
@@ -378,20 +415,33 @@ export async function generateFromPrompt(
   );
   let extraction;
   const readPage = sufficientLength =>
-    (extraction ??= tab.linkedBrowser.browsingContext.currentWindowGlobal
-      ?.getActor("PageExtractor")
-      .getText({
+    (extraction ??= (async () => {
+      const extractor =
+        tab.linkedBrowser.browsingContext.currentWindowGlobal?.getActor(
+          "PageExtractor"
+        );
+      // YouTube draws the transcript's button after the page loads.
+      if (extractor && isWatchPage(tab.linkedBrowser.currentURI)) {
+        await extractor
+          .waitForPageReady(undefined, undefined, YOUTUBE_SETTLE_MS)
+          .catch(() => {});
+      }
+      return extractor?.getText({
         cleanWhitespace: true,
         removeBoilerplate: true,
+        // Where the page is, so YouTube's page text is its transcript.
+        sourceUrl: tab.linkedBrowser.currentURI.spec,
         sufficientLength,
         useSimpleText: true,
-      }));
+      });
+    })());
   const values = { n: count };
   for (const [key, read] of Object.entries(PROMPT_VALUES)) {
     if (used.has(key)) {
-      values[key] = skipped.has(key)
-        ? ""
-        : await read(tab, used.get(key), readPage, metadata, pageInfo);
+      values[key] =
+        skipped.has(key) && !(key == "page_text" && sendsPageText(tab))
+          ? ""
+          : await read(tab, used.get(key), readPage, metadata, pageInfo);
     }
   }
   // A jump needs a section link or the page text to say where it goes.
