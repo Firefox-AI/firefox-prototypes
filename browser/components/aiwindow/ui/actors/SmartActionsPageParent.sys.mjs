@@ -69,6 +69,14 @@ export class SmartActionsPageParent extends JSWindowActorParent {
   }
 
   /**
+   * @returns {Promise<Array<{seconds: number, text: string}>>} The page's
+   *   video transcript, as the page extractor reads it.
+   */
+  transcript() {
+    return this.sendQuery("SmartActionsPage:Transcript");
+  }
+
+  /**
    * @returns {Promise<?object>} The page's video chapters and where it is, as
    *   SmartActionsPageChild reads them, read again as it plays and seeks.
    */

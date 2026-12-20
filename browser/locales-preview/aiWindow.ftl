@@ -590,6 +590,23 @@ smart-actions-video-minutes =
         [one] 1 min
        *[other] { $minutes } min
     }
+# Skips past the part of a video where its creator reads an ad, found in
+# the video's transcript.
+# Variables:
+#   $name (String) - The sponsor's name, as the transcript says it.
+smart-actions-video-skip-ad =
+    .label = Skip the { $name } ad
+    .tooltiptext = Skip past the part sponsored by { $name }
+# Skips a video's opening, up to where it says it gets started.
+smart-actions-video-skip-intro =
+    .label = Skip intro
+    .tooltiptext = Skip to where the video gets started
+# Skips a video's opening and the sponsor's read that follows it.
+# Variables:
+#   $name (String) - The sponsor's name, as the transcript says it.
+smart-actions-video-skip-intro-ad =
+    .label = Skip intro and ad
+    .tooltiptext = Skip the opening and the part sponsored by { $name }
 # As smart-actions-video-minutes, for a skip shorter than a minute.
 # Variables:
 #   $seconds (Number) - How many seconds of the video it skips.

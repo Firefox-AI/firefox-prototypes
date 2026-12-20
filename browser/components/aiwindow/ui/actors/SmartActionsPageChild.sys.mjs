@@ -7,6 +7,8 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 const lazy = XPCOMUtils.declareLazy({
   extractVideoMetadata:
     "moz-src:///toolkit/components/pageextractor/YouTubeExtraction.sys.mjs",
+  getYouTubeContent:
+    "moz-src:///toolkit/components/pageextractor/YouTubeExtraction.sys.mjs",
   isYouTubeWatchUrl:
     "moz-src:///toolkit/components/pageextractor/YouTubeExtraction.sys.mjs",
 });
@@ -54,6 +56,9 @@ export class SmartActionsPageChild extends JSWindowActorChild {
 
   #lastVideoReport = 0;
 
+  /** @type {?{id: string, segments: Promise<object[]>}} */
+  #transcript = null;
+
   receiveMessage({ name, data }) {
     switch (name) {
       case "SmartActionsPage:Measure":
@@ -72,6 +77,8 @@ export class SmartActionsPageChild extends JSWindowActorChild {
         return this.#scroll;
       case "SmartActionsPage:Seek":
         return this.#seek(data.seconds);
+      case "SmartActionsPage:Transcript":
+        return this.#readTranscript();
       case "SmartActionsPage:Video":
         this.#watchVideo();
         return this.#video();
@@ -313,6 +320,43 @@ export class SmartActionsPageChild extends JSWindowActorChild {
       player.play().catch(() => {});
     }
     return { from, to };
+  }
+
+  /**
+   * Reads the video's transcript once, as the page extractor does, which
+   * opens and closes YouTube's transcript panel.
+   *
+   * @returns {Promise<Array<{seconds: number, text: string}>>}
+   */
+  #readTranscript() {
+    const id =
+      URL.parse(this.document.documentURI)?.searchParams.get("v") ?? "";
+    if (this.#transcript?.id !== id) {
+      this.#transcript = {
+        id,
+        segments: lazy
+          .getYouTubeContent(this.document, { currentVideoId: id })
+          .then(({ text }) =>
+            (text.split("\nTranscript:\n\n")[1] ?? "")
+              .split("\n")
+              .map(line => /^\[([\d:]+)\] (.*)$/.exec(line))
+              .filter(Boolean)
+              .map(([, time, words]) => ({
+                seconds: seconds(time),
+                text: words,
+              }))
+          )
+          .catch(() => []),
+      };
+    }
+    const { segments } = this.#transcript;
+    // Read again next time when the page hadn't rendered it yet.
+    segments.then(read => {
+      if (!read.length && this.#transcript?.segments === segments) {
+        this.#transcript = null;
+      }
+    });
+    return segments;
   }
 
   /**

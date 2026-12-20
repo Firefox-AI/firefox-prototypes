@@ -398,6 +398,7 @@ export function localActions(browser, onChange, disabled) {
         ...jumpAction(browser.documentGlobal, undefined, info.steps),
         l10nId: KINDS[info.kind].jump,
       },
+    lazy.SmartActionsVideo.skipAction(browser, onChange),
     lazy.SmartActionsVideo.chapterAction(browser, onChange),
     // Last, since they're the same on each of the window's pages of the kind.
     smartPage && others && compareAction(browser, info, pages, onChange),

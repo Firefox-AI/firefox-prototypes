@@ -19,6 +19,7 @@ import {
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
 const lazy = XPCOMUtils.declareLazy({
+  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
 
@@ -26,6 +27,19 @@ const lazy = XPCOMUtils.declareLazy({
 const VIDEO_STALE_MS = 15000;
 // A transcript or chapter time a model's jump can go to, like "[12:34]".
 const TIMESTAMP = /^\[?((?:\d{1,2}:)?\d{1,2}:\d{2})\]?$/;
+// Phrases that open or close a sponsor's read, with the sponsor's name.
+const SPONSOR_PHRASES = [
+  /\b(?:sponsored by|brought to you by|today's sponsor,?|our sponsor,?)\s+([A-Z][\w&'-]*(?: [A-Z][\w&'-]*){0,2})/,
+  /\bthanks?(?: you)? to ([A-Z][\w&'-]*(?: [A-Z][\w&'-]*){0,2}) for sponsoring\b/,
+];
+// Phrases that only say a read is coming.
+const SPONSOR_LEAD_IN =
+  /\b(?:word from (?:our|today's) sponsor|today's sponsor|this (?:video|episode) is (?:sponsored|brought to you))\b/i;
+// Where an intro hands over to the video itself.
+const INTRO_END =
+  /\b(?:let's get (?:to it|started|into it)|without further ado|let's (?:dive|jump) (?:in|right in))\b/i;
+// How far apart a sponsor's mentions can be and still be one read.
+const SPONSOR_GAP_S = 45;
 
 /**
  * @typedef {object} PageVideo
@@ -38,6 +52,13 @@ const TIMESTAMP = /^\[?((?:\d{1,2}:)?\d{1,2}:\d{2})\]?$/;
  * @property {boolean} [readingVideo] - Whether a read is on its way.
  * @property {number} [videoTries] - How often the video was read again while
  *   YouTube was still drawing it.
+ * @property {?Array<{seconds: number, text: string}>} [transcript] - The
+ *   video's transcript.
+ * @property {?object} [skips] - The intro and sponsor reads it has.
+ * @property {number} [skipTimer] - Redraws as the next read comes up.
+ * @property {boolean} [readingTranscript] - Whether a read is on its way.
+ * @property {number} [transcriptAt] - When it was last asked for.
+ * @property {number} [transcriptTries] - How often it was asked for.
  */
 
 /** @type {WeakMap<MozBrowser, PageVideo>} */
@@ -129,6 +150,107 @@ function videoDistance(seconds) {
       };
 }
 
+/**
+ * @param {string} text
+ * @returns {string} Its letters and digits, lowercased, so "Work OS" matches
+ *   "workos.com".
+ */
+function squash(text) {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+/**
+ * Finds the sponsor reads and the intro in a transcript.
+ *
+ * @param {Array<{seconds: number, text: string}>} segments
+ * @returns {{intro: ?number, reads: Array<{end: number, name: string,
+ *   start: number}>}} Where the intro ends, and each read's span.
+ */
+function findSkips(segments) {
+  const reads = [];
+  for (const [index, { seconds, text }] of segments.entries()) {
+    if (reads.some(read => seconds >= read.start && seconds < read.end)) {
+      continue;
+    }
+    const name = SPONSOR_PHRASES.map(phrase => phrase.exec(text)?.[1]).find(
+      Boolean
+    );
+    if (!name) {
+      continue;
+    }
+    const key = squash(name.trim());
+    if (key.length < 3) {
+      continue;
+    }
+    // Back to a lead-in shortly before, like "a quick word from today's
+    // sponsor".
+    let first = index;
+    for (
+      let previous = index - 1;
+      previous >= 0 && seconds - segments[previous].seconds <= 30;
+      previous--
+    ) {
+      if (
+        SPONSOR_LEAD_IN.test(segments[previous].text) ||
+        squash(segments[previous].text).includes(key)
+      ) {
+        first = previous;
+      }
+    }
+    // On through the mentions that follow closely.
+    let last = index;
+    for (let next = index + 1; next < segments.length; next++) {
+      if (segments[next].seconds - segments[last].seconds > SPONSOR_GAP_S) {
+        break;
+      }
+      if (squash(segments[next].text).includes(key)) {
+        last = next;
+      }
+    }
+    const end = segments[last + 1]?.seconds;
+    if (end && end - segments[first].seconds <= 240) {
+      reads.push({ end, name: name.trim(), start: segments[first].seconds });
+    }
+  }
+  const intro = segments.find(
+    ({ seconds, text }) => seconds < 180 && INTRO_END.test(text)
+  );
+  const introEnd = intro && segments[segments.indexOf(intro) + 1]?.seconds;
+  return { intro: introEnd ?? null, reads };
+}
+
+/**
+ * @param {{intro: ?number, reads: Array<{end: number, name: string, start:
+ *   number}>}} skips - As findSkips finds them.
+ * @param {number} now - Where the video is.
+ * @returns {?{args: object, id: string, to: number}} The skip to offer now:
+ *   the intro, with a read right after it, or a read the video is at.
+ */
+function currentSkip(skips, now) {
+  if (skips.intro && now < skips.intro - 3) {
+    const read = skips.reads.find(
+      ({ end, start }) => start <= skips.intro + 15 && end > skips.intro
+    );
+    return read
+      ? {
+          args: { name: read.name },
+          id: "smart-actions-video-skip-intro-ad",
+          to: read.end,
+        }
+      : { args: {}, id: "smart-actions-video-skip-intro", to: skips.intro };
+  }
+  const read = skips.reads.find(
+    ({ end, start }) => now >= start - 30 && now < end - 3
+  );
+  return read
+    ? {
+        args: { name: read.name },
+        id: "smart-actions-video-skip-ad",
+        to: read.end,
+      }
+    : null;
+}
+
 export const SmartActionsVideo = {
   /**
    * @param {MozBrowser} browser
@@ -150,7 +272,12 @@ export const SmartActionsVideo = {
       return null;
     }
     const now = videoNow(video);
-    const next = video.chapters.find(({ seconds }) => seconds > now + 15);
+    // Past where a skip offered beside it lands.
+    const from = Math.max(
+      now,
+      (state.skips && currentSkip(state.skips, now)?.to) ?? 0
+    );
+    const next = video.chapters.find(({ seconds }) => seconds > from + 15);
     if (!next) {
       return null;
     }
@@ -166,11 +293,94 @@ export const SmartActionsVideo = {
 
   /**
    * @param {MozBrowser} browser
+   * @param {(browser: MozBrowser) => void} onChange - Redraws the toolbar.
+   * @returns {?ToolbarAction} Skips the intro, or a sponsor's read the video
+   *   is at or nearly at, as its transcript tells them.
+   */
+  skipAction(browser, onChange) {
+    if (!isWatchPage(browser)) {
+      return null;
+    }
+    const state = pageVideo(browser, onChange);
+    this.readVideo(browser, state);
+    const { skips, video } = state;
+    if (!skips || !video || state.lastSeek) {
+      return null;
+    }
+    const now = videoNow(video);
+    lazy.clearTimeout(state.skipTimer);
+    // Shows again as the next read comes up.
+    const upcoming = skips.reads.find(({ start }) => start - 30 > now);
+    if (upcoming && video.playing) {
+      state.skipTimer = lazy.setTimeout(
+        () => state.onChange(browser),
+        (upcoming.start - 30 - now) * 1000
+      );
+    }
+    const skip = currentSkip(skips, now);
+    if (!skip) {
+      return null;
+    }
+    return {
+      distance: { ...videoDistance(skip.to - now), up: false },
+      iconSrc: "chrome://browser/skin/forward.svg",
+      l10nArgs: skip.args,
+      l10nId: skip.id,
+      run: () => this.seekTo(browser, skip.to),
+      type: "jump",
+    };
+  },
+
+  /**
+   * Reads the video's transcript, trying again a few times while YouTube is
+   * still rendering the page.
+   *
+   * @param {MozBrowser} browser
+   * @param {PageVideo} state
+   */
+  readTranscript(browser, state) {
+    const url = state.videoUrl;
+    if (
+      state.readingTranscript ||
+      state.transcriptTries >= 4 ||
+      Date.now() - (state.transcriptAt ?? 0) < VIDEO_STALE_MS
+    ) {
+      return;
+    }
+    state.readingTranscript = true;
+    state.transcriptTries++;
+    state.transcriptAt = Date.now();
+    actorFor(browser)
+      ?.transcript()
+      .then(segments => {
+        if (state.videoUrl !== url) {
+          return;
+        }
+        if (segments.length) {
+          state.transcript = segments;
+          state.skips = findSkips(segments);
+          state.onChange(browser);
+        } else {
+          lazy.setTimeout(
+            () => this.readTranscript(browser, state),
+            VIDEO_STALE_MS
+          );
+        }
+      })
+      .catch(() => {})
+      .finally(() => (state.readingTranscript = false));
+  },
+
+  /**
+   * @param {MozBrowser} browser
    * @param {PageVideo} state
    */
   readVideo(browser, state) {
     const url = browser.currentURI.specIgnoringRef;
     if (state.videoUrl === url) {
+      if (!state.transcript) {
+        this.readTranscript(browser, state);
+      }
       // Read again now and then, as the page doesn't always say.
       if (state.video && Date.now() - state.video.at > VIDEO_STALE_MS) {
         this.fetchVideo(browser, state);
@@ -181,6 +391,10 @@ export const SmartActionsVideo = {
     state.videoUrl = url;
     state.video = null;
     state.lastSeek = null;
+    state.transcript = null;
+    state.skips = null;
+    state.transcriptTries = 0;
+    this.readTranscript(browser, state);
     state.videoTries = 0;
     this.fetchVideo(browser, state);
   },
@@ -278,7 +492,7 @@ export const SmartActionsVideo = {
    */
   seekAction(browser, state, action, at) {
     this.readVideo(browser, state);
-    const seconds = at;
+    let seconds = at;
     // Not measured as a jump in the page.
     const seek = {
       ...action,
@@ -288,6 +502,18 @@ export const SmartActionsVideo = {
     const { video } = state;
     if (!video) {
       return seek;
+    }
+    let quote;
+    if (state.transcript) {
+      // The transcript line it falls in, whose start it plays from.
+      const line = state.transcript.findLast(
+        segment => segment.seconds <= seconds
+      );
+      if (!line || seconds - line.seconds > 20) {
+        return null;
+      }
+      seconds = line.seconds;
+      quote = line.text.split(/\s+/).slice(0, 12).join(" ");
     }
     const ahead = seconds - videoNow(video);
     if (Math.abs(ahead) < 45 || (video.duration && seconds > video.duration)) {
@@ -300,6 +526,7 @@ export const SmartActionsVideo = {
         ahead < 0
           ? "chrome://browser/skin/back.svg"
           : "chrome://browser/skin/forward.svg",
+      quote,
     };
   },
 

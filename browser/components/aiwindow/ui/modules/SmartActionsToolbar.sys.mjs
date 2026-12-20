@@ -998,7 +998,10 @@ function updateJumpDistance(button, action, text, distance) {
   button.label = undefined;
   button.dataset.jumpDistance = distance;
   button.replaceChildren(label, badge);
-  button.setAttribute("tooltiptext", `${text.tooltip} (${distance})`);
+  button.setAttribute(
+    "tooltiptext",
+    `${text.tooltip} (${distance})${action.quote ? `\n“${action.quote}…”` : ""}`
+  );
 }
 
 /**
