@@ -385,6 +385,7 @@ export interface Modules {
   "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSaved.sys.mjs": typeof import("moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSaved.sys.mjs"),
   "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs": typeof import("moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs"),
   "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsToolbar.sys.mjs": typeof import("moz-src:///browser/components/aiwindow/ui/modules/SmartActionsToolbar.sys.mjs"),
+  "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsVideo.sys.mjs": typeof import("moz-src:///browser/components/aiwindow/ui/modules/SmartActionsVideo.sys.mjs"),
   "moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillAutocomplete.sys.mjs": typeof import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillAutocomplete.sys.mjs"),
   "moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillController.sys.mjs": typeof import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillController.sys.mjs"),
   "moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillReviewSession.sys.mjs": typeof import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillReviewSession.sys.mjs"),

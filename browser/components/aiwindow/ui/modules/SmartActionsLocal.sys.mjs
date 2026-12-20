@@ -44,6 +44,8 @@ const lazy = XPCOMUtils.declareLazy({
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
   SmartActionsSaved:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSaved.sys.mjs",
+  SmartActionsVideo:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsVideo.sys.mjs",
   SmartWindowAvailability:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartWindowAvailability.sys.mjs",
   tabManagementService:
@@ -396,6 +398,7 @@ export function localActions(browser, onChange, disabled) {
         ...jumpAction(browser.documentGlobal, undefined, info.steps),
         l10nId: KINDS[info.kind].jump,
       },
+    lazy.SmartActionsVideo.chapterAction(browser, onChange),
     // Last, since they're the same on each of the window's pages of the kind.
     smartPage && others && compareAction(browser, info, pages, onChange),
     group && others && groupAction(browser, info, pages, onChange),

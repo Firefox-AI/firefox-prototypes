@@ -23,6 +23,8 @@ const EMPTY_STATS = {
   backs: 0,
   jumps: 0,
   screens: 0,
+  seeks: 0,
+  videoSeconds: 0,
 };
 // What each total adds to the list of what was saved, in the order shown.
 const PARTS = [
@@ -30,6 +32,11 @@ const PARTS = [
     arg: "screens",
     id: "smart-actions-saved-screens",
     value: stats => stats.screens,
+  },
+  {
+    arg: "minutes",
+    id: "smart-actions-saved-minutes",
+    value: stats => Math.round(stats.videoSeconds / 60),
   },
   {
     arg: "presses",

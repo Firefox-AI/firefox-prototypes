@@ -109,6 +109,7 @@ MOZ_SRC_FILES += [
     "modules/SmartActionsSaved.sys.mjs",
     "modules/SmartActionsSuggestions.sys.mjs",
     "modules/SmartActionsToolbar.sys.mjs",
+    "modules/SmartActionsVideo.sys.mjs",
     "modules/SmartFormFillAutocomplete.sys.mjs",
     "modules/SmartFormFillController.sys.mjs",
     "modules/SmartFormFillDocument.sys.mjs",

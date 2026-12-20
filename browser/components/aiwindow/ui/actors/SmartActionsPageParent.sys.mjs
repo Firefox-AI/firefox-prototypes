@@ -6,6 +6,8 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   SmartActionsJumps:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsJumps.sys.mjs",
+  SmartActionsVideo:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsVideo.sys.mjs",
 });
 
 /**
@@ -45,6 +47,8 @@ export class SmartActionsPageParent extends JSWindowActorParent {
     const browser = this.browsingContext.top.embedderElement;
     if (name == "SmartActionsPage:Measured" && browser) {
       lazy.SmartActionsJumps.onMeasured(browser, data);
+    } else if (name == "SmartActionsPage:VideoChanged" && browser) {
+      lazy.SmartActionsVideo.onVideo(browser, data);
     }
   }
 
@@ -54,5 +58,21 @@ export class SmartActionsPageParent extends JSWindowActorParent {
    */
   scrollTo(top, smooth) {
     return this.sendQuery("SmartActionsPage:ScrollTo", { smooth, top });
+  }
+
+  /**
+   * @param {number} seconds - Where to seek the page's video to.
+   * @returns {Promise<?{from: number, to: number}>} Where it was and is now.
+   */
+  seek(seconds) {
+    return this.sendQuery("SmartActionsPage:Seek", { seconds });
+  }
+
+  /**
+   * @returns {Promise<?object>} The page's video chapters and where it is, as
+   *   SmartActionsPageChild reads them, read again as it plays and seeks.
+   */
+  video() {
+    return this.sendQuery("SmartActionsPage:Video");
   }
 }

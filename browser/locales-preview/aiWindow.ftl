@@ -576,12 +576,74 @@ smart-actions-jump-skipped-milestone =
 smart-actions-jump-return =
     .label = Back to where you were
     .tooltiptext = Scroll back to where you were reading
+# Jumps a YouTube video ahead to its next chapter.
+# Variables:
+#   $title (String) - The chapter's title, as the video's description gives it.
+smart-actions-video-chapter =
+    .label = Skip to { $title }
+    .tooltiptext = Skip the video ahead to the chapter “{ $title }”
+# Shown after a video jump's label, for how much of the video it skips.
+# Variables:
+#   $minutes (Number) - How many minutes of the video it skips.
+smart-actions-video-minutes =
+    { $minutes ->
+        [one] 1 min
+       *[other] { $minutes } min
+    }
+# As smart-actions-video-minutes, for a skip shorter than a minute.
+# Variables:
+#   $seconds (Number) - How many seconds of the video it skips.
+smart-actions-video-seconds =
+    { $seconds ->
+        [one] 1 sec
+       *[other] { $seconds } sec
+    }
+# As smart-actions-video-skipped, for a skip shorter than a minute.
+# Variables:
+#   $seconds (Number) - How many seconds it skipped.
+smart-actions-video-skipped-seconds =
+    .label =
+        { $seconds ->
+            [one] Skipped 1 second
+           *[other] Skipped { $seconds } seconds
+        }
+# Replaces a video jump's button for a moment after it skips ahead.
+# Variables:
+#   $minutes (Number) - How many minutes it skipped.
+smart-actions-video-skipped =
+    .label =
+        { $minutes ->
+            [one] Skipped 1 minute
+           *[other] Skipped { $minutes } minutes
+        }
+# As smart-actions-video-skipped, when the skips so far pass a round number.
+# Variables:
+#   $minutes (Number) - How many minutes it skipped.
+#   $total (Number) - How many minutes the skips have saved in all.
+smart-actions-video-skipped-milestone =
+    .label =
+        { $minutes ->
+            [one] Skipped 1 minute · { $total } so far!
+           *[other] Skipped { $minutes } minutes · { $total } so far!
+        }
+# Variables:
+#   $time (String) - Where the video was before the skip, like 3:21.
+smart-actions-video-return =
+    .label = Back to { $time }
+    .tooltiptext = Go back to where you were watching
 # Variables:
 #   $screens (Number) - How many screens the toolbar's jumps scrolled.
 smart-actions-saved-screens =
     { $screens ->
         [one] 1 screen
        *[other] { $screens } screens
+    }
+# Variables:
+#   $minutes (Number) - How many minutes of video its skips saved.
+smart-actions-saved-minutes =
+    { $minutes ->
+        [one] 1 minute of video
+       *[other] { $minutes } minutes of video
     }
 # The parts of smart-actions-saved-stats and smart-actions-menu-saved, joined
 # as a list.

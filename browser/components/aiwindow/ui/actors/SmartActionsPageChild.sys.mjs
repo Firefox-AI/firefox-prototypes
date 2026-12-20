@@ -2,8 +2,33 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
+
+const lazy = XPCOMUtils.declareLazy({
+  extractVideoMetadata:
+    "moz-src:///toolkit/components/pageextractor/YouTubeExtraction.sys.mjs",
+  isYouTubeWatchUrl:
+    "moz-src:///toolkit/components/pageextractor/YouTubeExtraction.sys.mjs",
+});
+
 // How long a jump has to start scrolling, after which it counts as not found.
 const SCROLL_WAIT_MS = 1000;
+// How often a playing video says where it is, for the next chapter's skip.
+const VIDEO_REPORT_MS = 15000;
+// A chapter line in a description, like "3:21 Setup", "(02:43) The chart" or
+// "1:02:03 - Wrap-up".
+const CHAPTER_LINE =
+  /^\s*[([]?((?:\d{1,2}:)?\d{1,2}:\d{2})[)\]]?\s*[-–—:|]?\s*(\S.*)$/;
+
+/**
+ * @param {string} timestamp - Like "1:02:03" or "3:21".
+ * @returns {number} Its seconds.
+ */
+function seconds(timestamp) {
+  return timestamp
+    .split(":")
+    .reduce((total, part) => total * 60 + Number(part), 0);
+}
 
 /**
  * @typedef {object} TargetPosition
@@ -25,6 +50,10 @@ export class SmartActionsPageChild extends JSWindowActorChild {
 
   #listening = false;
 
+  #watchingVideo = false;
+
+  #lastVideoReport = 0;
+
   receiveMessage({ name, data }) {
     switch (name) {
       case "SmartActionsPage:Measure":
@@ -41,6 +70,11 @@ export class SmartActionsPageChild extends JSWindowActorChild {
         return null;
       case "SmartActionsPage:Scrolled":
         return this.#scroll;
+      case "SmartActionsPage:Seek":
+        return this.#seek(data.seconds);
+      case "SmartActionsPage:Video":
+        this.#watchVideo();
+        return this.#video();
     }
     return null;
   }
@@ -52,6 +86,15 @@ export class SmartActionsPageChild extends JSWindowActorChild {
           this.sendAsyncMessage("SmartActionsPage:Measured", this.#measure());
         }
         break;
+      default:
+        // The video playing, pausing or seeking.
+        if (
+          event.type != "timeupdate" ||
+          Date.now() - this.#lastVideoReport > VIDEO_REPORT_MS
+        ) {
+          this.#lastVideoReport = Date.now();
+          this.sendAsyncMessage("SmartActionsPage:VideoChanged", this.#video());
+        }
     }
   }
 
@@ -139,6 +182,137 @@ export class SmartActionsPageChild extends JSWindowActorChild {
     const timer = win.setTimeout(restore, 3000);
     win.addEventListener("scrollend", restore);
     scroll();
+  }
+
+  /**
+   * @returns {?{description: string, length: number}} The current video's
+   *   details from YouTube's player, which follows navigation within YouTube,
+   *   or from the page's first load when that was the same video.
+   */
+  #playerDetails() {
+    const id =
+      URL.parse(this.document.documentURI)?.searchParams.get("v") ?? "";
+    try {
+      const player = this.document.getElementById("movie_player");
+      const current = player
+        ? Cu.waiveXrays(player).getPlayerResponse?.()?.videoDetails
+        : null;
+      const initial = Cu.waiveXrays(this.contentWindow).ytInitialPlayerResponse
+        ?.videoDetails;
+      const details = [current, initial].find(
+        candidate => candidate?.videoId == id
+      );
+      return details
+        ? {
+            description: String(details.shortDescription ?? ""),
+            length: Number(details.lengthSeconds ?? 0),
+          }
+        : null;
+    } catch {
+      // Not the player YouTube usually has.
+      return null;
+    }
+  }
+
+  /**
+   * @returns {?HTMLVideoElement} The page's main video.
+   */
+  #player() {
+    return (
+      this.document.querySelector("video.html5-main-video") ??
+      this.document.querySelector("video")
+    );
+  }
+
+  /**
+   * @returns {Array<{seconds: number, title: string}>} The video's chapters,
+   *   from its description's timestamps or the page's chapter list.
+   */
+  #chapters() {
+    const doc = this.document;
+    const url = URL.parse(doc.documentURI);
+    const { description } = lazy.extractVideoMetadata(
+      doc,
+      url?.searchParams.get("v") ?? ""
+    );
+    const parse = text =>
+      (text ?? "")
+        .split("\n")
+        .map(line => CHAPTER_LINE.exec(line))
+        .filter(Boolean)
+        .map(([, time, title]) => ({
+          seconds: seconds(time),
+          title: title.trim(),
+        }));
+    let chapters = parse(description);
+    if (chapters.length < 2) {
+      // The player's own data has the whole description, which the page's
+      // JSON-LD can leave out.
+      chapters = parse(this.#playerDetails()?.description);
+    }
+    if (chapters.length < 2) {
+      chapters = [
+        ...doc.querySelectorAll("ytd-macro-markers-list-item-renderer"),
+      ].map(item => ({
+        seconds: seconds(item.querySelector("#time")?.textContent.trim() ?? ""),
+        title: item.querySelector("h4")?.textContent.trim() ?? "",
+      }));
+    }
+    return chapters
+      .filter(({ title, seconds: start }) => title && !isNaN(start))
+      .sort((a, b) => a.seconds - b.seconds);
+  }
+
+  /**
+   * @returns {?{chapters: Array<{seconds: number, title: string}>,
+   *   currentTime: number, duration: number, playing: boolean}} Where the
+   *   page's video is, on a YouTube watch page.
+   */
+  #video() {
+    const player = this.#player();
+    if (
+      !player ||
+      !lazy.isYouTubeWatchUrl(URL.parse(this.document.documentURI))
+    ) {
+      return null;
+    }
+    // While an ad plays, the player's time is the ad's.
+    const ad = !!this.document.querySelector(".html5-video-player.ad-showing");
+    const length = this.#playerDetails()?.length ?? 0;
+    return {
+      chapters: this.#chapters(),
+      currentTime: ad ? 0 : Math.round(player.currentTime),
+      duration: length || (ad ? 0 : Math.round(player.duration || 0)),
+      playing: !ad && !player.paused,
+    };
+  }
+
+  #watchVideo() {
+    const player = this.#player();
+    if (this.#watchingVideo || !player) {
+      return;
+    }
+    this.#watchingVideo = true;
+    for (const type of ["pause", "play", "seeked", "timeupdate"]) {
+      player.addEventListener(type, this, { mozSystemGroup: true });
+    }
+  }
+
+  /**
+   * @param {number} to - Where to seek the video to, in seconds.
+   * @returns {?{from: number, to: number}} Where it was and is now.
+   */
+  #seek(to) {
+    const player = this.#player();
+    if (!player) {
+      return null;
+    }
+    const from = Math.round(player.currentTime);
+    player.currentTime = to;
+    if (player.paused) {
+      player.play().catch(() => {});
+    }
+    return { from, to };
   }
 
   /**

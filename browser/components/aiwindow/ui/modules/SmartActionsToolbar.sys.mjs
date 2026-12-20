@@ -73,6 +73,8 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsMenu.sys.mjs",
   SmartActionsSaved:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSaved.sys.mjs",
+  SmartActionsVideo:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsVideo.sys.mjs",
   SuggestionRequests:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs",
   console: () =>
@@ -1306,7 +1308,11 @@ export const SmartActionsToolbar = {
     }
     const actions = lazy.SmartActionsJumps.placeJumps(
       browser,
-      [...local, ...modelActions(win, bar)],
+      lazy.SmartActionsVideo.placeSeeks(
+        browser,
+        [...local, ...modelActions(win, bar)],
+        redrawWindow
+      ),
       redrawWindow
     );
     if (!bar.length && !sidebar.length && askableTypes(win).length) {
