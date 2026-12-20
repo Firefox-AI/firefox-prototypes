@@ -21,6 +21,10 @@ export const CONFIRM_MS = 2500;
 const EMPTY_STATS = {
   backPresses: 0,
   backs: 0,
+  groupedTabs: 0,
+  groups: 0,
+  journeyTabs: 0,
+  journeys: 0,
   jumps: 0,
   screens: 0,
   seeks: 0,
@@ -42,6 +46,16 @@ const PARTS = [
     arg: "presses",
     id: "smart-actions-saved-presses",
     value: stats => stats.backPresses,
+  },
+  {
+    arg: "tabs",
+    id: "smart-actions-saved-grouped",
+    value: stats => stats.groupedTabs,
+  },
+  {
+    arg: "tabs",
+    id: "smart-actions-saved-journeys",
+    value: stats => stats.journeyTabs,
   },
 ];
 
@@ -127,6 +141,20 @@ export const SmartActionsSaved = {
     if (presses > 1) {
       addStats({ backPresses: presses, backs: 1 });
     }
+  },
+
+  /**
+   * @param {number} tabs - How many tabs a suggested group took.
+   */
+  recordGroup(tabs) {
+    addStats({ groupedTabs: tabs, groups: 1 });
+  },
+
+  /**
+   * @param {number} tabs - How many tabs picking up a journey brought back.
+   */
+  recordJourney(tabs) {
+    addStats({ journeyTabs: tabs, journeys: 1 });
   },
 
   /**

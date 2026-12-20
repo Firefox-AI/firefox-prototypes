@@ -147,7 +147,10 @@ function journeyAction(browser, onChange) {
     l10nId: "smart-actions-resume-journey",
     label: journey.content.headline,
     previewIcons: entry.previewIcons,
-    run: () => lazy.AIWindowUI.resumeJourneyInSidebar(win, journey),
+    run: () => {
+      lazy.SmartActionsSaved.recordJourney(journey.content.previewTabs.length);
+      return lazy.AIWindowUI.resumeJourneyInSidebar(win, journey);
+    },
     telemetry: { tab_count: journey.content.previewTabs.length },
     type: "resume",
   };
@@ -243,6 +246,9 @@ function groupAction(browser, info, pages, onChange) {
         tabs: current,
         window: win,
       });
+      if (created.group) {
+        lazy.SmartActionsSaved.recordGroup(current.length);
+      }
       const group =
         created.group && win.gBrowser.getTabGroupById(created.group.id);
       const label =

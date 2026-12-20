@@ -671,6 +671,20 @@ smart-actions-saved-presses =
         [one] 1 press of Back
        *[other] { $presses } presses of Back
     }
+# Variables:
+#   $tabs (Number) - How many tabs the toolbar's suggested groups took.
+smart-actions-saved-grouped =
+    { $tabs ->
+        [one] 1 tab grouped
+       *[other] { $tabs } tabs grouped
+    }
+# Variables:
+#   $tabs (Number) - How many tabs picking up journeys brought back.
+smart-actions-saved-journeys =
+    { $tabs ->
+        [one] 1 tab brought back
+       *[other] { $tabs } tabs brought back
+    }
 # Shown on the full-page assistant, which has no page to suggest for.
 # Variables:
 #   $parts (String) - A list of what was saved, like “7 screens, 12 minutes of
