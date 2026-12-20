@@ -545,6 +545,44 @@ smart-actions-jump-recipe =
 smart-actions-jump-steps =
     .label = Jump to the steps
     .tooltiptext = Scroll to the first step
+# Shown after a jump's label, for how far down (or up) the page it goes.
+# A screen is the height of the visible part of the page.
+# Variables:
+#   $screens (Number) - How many screens the jump scrolls.
+smart-actions-jump-screens =
+    { $screens ->
+        [one] 1 screen
+       *[other] { $screens } screens
+    }
+# Replaces a jump's button for a moment after it scrolls the page.
+# Variables:
+#   $screens (Number) - How many screens it scrolled.
+smart-actions-jump-skipped =
+    .label =
+        { $screens ->
+            [one] Skipped 1 screen
+           *[other] Skipped { $screens } screens
+        }
+# As smart-actions-jump-skipped, when the jumps so far pass a round number.
+# Variables:
+#   $screens (Number) - How many screens it scrolled.
+#   $total (Number) - How many screens the jumps have skipped in all.
+smart-actions-jump-skipped-milestone =
+    .label =
+        { $screens ->
+            [one] Skipped 1 screen · { $total } so far!
+           *[other] Skipped { $screens } screens · { $total } so far!
+        }
+smart-actions-jump-return =
+    .label = Back to where you were
+    .tooltiptext = Scroll back to where you were reading
+# Variables:
+#   $screens (Number) - How many screens the toolbar's jumps scrolled.
+smart-actions-saved-screens =
+    { $screens ->
+        [one] 1 screen
+       *[other] { $screens } screens
+    }
 # The parts of smart-actions-saved-stats and smart-actions-menu-saved, joined
 # as a list.
 # Variables:

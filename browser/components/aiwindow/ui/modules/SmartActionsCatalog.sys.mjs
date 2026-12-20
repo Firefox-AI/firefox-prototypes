@@ -18,7 +18,12 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
  * @property {{frames: (doc: Document) => Promise<string[]>, key: string}}
  *   [countUp] - The labels a number in the label counts up through as
  *   the button appears, once per key.
+ * @property {{args: object, id: string, up: boolean}} [distance] - How far
+ *   a jump goes, shown after its label, and whether up.
  * @property {string} [iconSrc] - Icon shown before the label.
+ * @property {number} [jumpScreens] - How many screens a jump goes, negative
+ *   for up, once measured.
+ * @property {string} [jumpTarget] - The #id or text a jump goes to.
  * @property {object} [l10nArgs] - Arguments for l10nId.
  * @property {string} [l10nId] - Fluent id for the button's text or tooltip.
  * @property {string} [label] - Text supplied by the action.
@@ -54,6 +59,8 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/MonitorPanel.sys.mjs",
   parsePrefList:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs",
+  SmartActionsJumps:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsJumps.sys.mjs",
   aitabEnabled: { pref: "browser.smartwindow.aitab.enabled" },
   // Whether a chat continues the sidebar's chat, or starts a new one each
   // time.
@@ -152,10 +159,11 @@ export function jumpAction(win, label, text) {
     : `#:~:text=${encodeURIComponent(text.replace(/\s+/g, " ")).replace(/-/g, "%2D")}`;
   return {
     iconSrc: "chrome://global/skin/icons/arrow-down.svg",
+    jumpTarget: text,
     label,
     run: async () => {
       const browser = win.gBrowser.selectedBrowser;
-      const navigate = () => {
+      const scrolled = await lazy.SmartActionsJumps.jump(browser, text, () => {
         browser.loadURI(
           Services.io.newURI(
             win.gBrowser.currentURI.specIgnoringRef + fragment
@@ -165,21 +173,7 @@ export function jumpAction(win, label, text) {
         // Like a skip link, so keyboard and screen reader users continue
         // there.
         browser.focus();
-      };
-      let actor = null;
-      try {
-        actor =
-          browser.browsingContext.currentWindowGlobal?.getActor(
-            "SmartActionsPage"
-          ) ?? null;
-      } catch {
-        // Not a web page it measures.
-      }
-      if (!actor) {
-        navigate();
-        return null;
-      }
-      const scrolled = await actor.measureScroll(navigate).catch(() => null);
+      });
       return (
         scrolled && {
           scroll_percent: scrolled.percent,

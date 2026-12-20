@@ -84,3 +84,20 @@
     text-overflow: ellipsis;
   }
 }
+
+#smart-actions-toolbar > moz-button {
+  .smart-actions-jump-distance {
+    background-color: color-mix(in srgb, var(--color-accent-primary) 12%, transparent);
+    border-radius: var(--border-radius-circle);
+    color: var(--color-accent-primary);
+    font-size: var(--font-size-small);
+    margin-inline-start: var(--space-xsmall);
+    padding-inline: var(--space-small);
+    white-space: nowrap;
+  }
+
+  .smart-actions-jump-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

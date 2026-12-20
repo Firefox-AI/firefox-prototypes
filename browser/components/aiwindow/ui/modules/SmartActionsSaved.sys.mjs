@@ -10,12 +10,27 @@
 /** @import { ToolbarAction } from "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsCatalog.sys.mjs" */
 
 const STATS_PREF = "browser.smartwindow.actionsToolbar.savedStats";
+// Totals worth a word of celebration.
+const MILESTONES = [10, 25, 50, 100, 250, 500, 1000];
+
+/**
+ * How long a shortcut's button says what it saved before offering the way
+ * back.
+ */
+export const CONFIRM_MS = 2500;
 const EMPTY_STATS = {
   backPresses: 0,
   backs: 0,
+  jumps: 0,
+  screens: 0,
 };
 // What each total adds to the list of what was saved, in the order shown.
 const PARTS = [
+  {
+    arg: "screens",
+    id: "smart-actions-saved-screens",
+    value: stats => stats.screens,
+  },
   {
     arg: "presses",
     id: "smart-actions-saved-presses",
@@ -48,6 +63,33 @@ export function addStats(added) {
   }
   Services.prefs.setStringPref(STATS_PREF, JSON.stringify(stats));
   return stats;
+}
+
+/**
+ * @param {number} before
+ * @param {number} after
+ * @returns {?number} A milestone the total just passed.
+ */
+export function milestoneBetween(before, after) {
+  return MILESTONES.findLast(mark => before < mark && after >= mark) ?? null;
+}
+
+/**
+ * @param {Document} doc
+ * @param {number} to - The number to count up to.
+ * @param {(value: number) => {id: string, args: object}} message - The label
+ *   showing a value.
+ * @returns {Promise<string[]>} The labels counting up to `to`.
+ */
+export async function countFrames(doc, to, message) {
+  const steps = Math.min(to, 12);
+  const values = Array.from({ length: steps }, (_, step) =>
+    Math.max(1, Math.round((to * (step + 1)) / steps))
+  );
+  const messages = await doc.l10n.formatMessages(values.map(message));
+  return messages.map(
+    ({ attributes }) => attributes.find(({ name }) => name == "label")?.value
+  );
 }
 
 /**

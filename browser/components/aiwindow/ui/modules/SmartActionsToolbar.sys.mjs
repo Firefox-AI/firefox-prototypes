@@ -67,6 +67,8 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs",
   SmartActionsGlean:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsGlean.sys.mjs",
+  SmartActionsJumps:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsJumps.sys.mjs",
   SmartActionsMenu:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsMenu.sys.mjs",
   SmartActionsSaved:
@@ -949,6 +951,55 @@ async function actionTexts(doc, actions) {
 }
 
 /**
+ * @param {Document} doc
+ * @param {ToolbarAction[]} actions
+ * @returns {Promise<Array<?string>>} How far each measured jump goes, like
+ *   "4 screens" or "12 min".
+ */
+async function jumpDistances(doc, actions) {
+  const measured = actions.filter(({ distance }) => distance);
+  const texts = await doc.l10n.formatValues(
+    measured.map(({ distance: { args, id } }) => ({ args, id }))
+  );
+  return actions.map(action =>
+    action.distance ? texts[measured.indexOf(action)] : null
+  );
+}
+
+/**
+ * Shows a measured jump's label with how far it goes after it.
+ *
+ * @param {MozButton} button
+ * @param {ToolbarAction} action
+ * @param {{label: ?string, tooltip: string}} text
+ * @param {?string} distance
+ */
+function updateJumpDistance(button, action, text, distance) {
+  if (!distance) {
+    if (button.dataset.jumpDistance) {
+      delete button.dataset.jumpDistance;
+      button.replaceChildren();
+    }
+    return;
+  }
+  const doc = button.ownerDocument;
+  const label = doc.createElement("span");
+  label.className = "smart-actions-jump-label";
+  label.textContent = text.label;
+  const badge = doc.createElement("span");
+  badge.className = "smart-actions-jump-distance";
+  badge.classList.toggle("up", !!action.distance.up);
+  badge.textContent = distance;
+  // The label shows in the button's children instead.
+  button.removeAttribute("data-l10n-id");
+  button.removeAttribute("label");
+  button.label = undefined;
+  button.dataset.jumpDistance = distance;
+  button.replaceChildren(label, badge);
+  button.setAttribute("tooltiptext", `${text.tooltip} (${distance})`);
+}
+
+/**
  * Counts the numbers in the button's label up, once per count.
  *
  * @param {MozButton} button
@@ -1003,6 +1054,7 @@ async function render(win, actions) {
     return draws.get(toolbar) === draw;
   }
   const texts = await actionTexts(doc, actions);
+  const distances = await jumpDistances(doc, actions);
   if (draws.get(toolbar) !== draw) {
     return false;
   }
@@ -1082,6 +1134,7 @@ async function render(win, actions) {
     } else {
       button.removeAttribute("data-l10n-id");
     }
+    updateJumpDistance(button, action, texts[index], distances[index]);
     if (action.countUp) {
       countUp(button, action);
     }
@@ -1251,7 +1304,11 @@ export const SmartActionsToolbar = {
       );
       return;
     }
-    const actions = [...local, ...modelActions(win, bar)];
+    const actions = lazy.SmartActionsJumps.placeJumps(
+      browser,
+      [...local, ...modelActions(win, bar)],
+      redrawWindow
+    );
     if (!bar.length && !sidebar.length && askableTypes(win).length) {
       actions.push(requestAction(state, request));
     }

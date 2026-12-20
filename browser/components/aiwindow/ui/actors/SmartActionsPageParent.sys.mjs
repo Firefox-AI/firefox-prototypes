@@ -2,23 +2,57 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  SmartActionsJumps:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsJumps.sys.mjs",
+});
+
 /**
- * Asks a page how far the suggestions toolbar's jumps scroll it.
+ * Asks a page where the suggestions toolbar's jumps would go and how far they
+ * scroll it.
  */
 export class SmartActionsPageParent extends JSWindowActorParent {
   /**
-   * @param {() => void} navigate - Moves within the page, like to a #fragment.
-   * @returns {Promise<{distance: number, percent: number}>} How far that
-   *   scrolled the page, in CSS pixels, and where it ended as a percentage of
-   *   how far the page can scroll.
+   * @param {string[]} targets - #ids or text on the page.
+   * @returns {Promise<object>} Where each is, as SmartActionsPageChild
+   *   measures, measured again after each scroll.
    */
-  async measureScroll(navigate) {
+  measure(targets) {
+    return this.sendQuery("SmartActionsPage:Measure", { targets });
+  }
+
+  /**
+   * @param {() => void} navigate - Moves within the page, like to a #fragment.
+   * @param {object} [options]
+   * @param {boolean} [options.smooth] - Whether to scroll smoothly.
+   * @param {string} [options.target] - Where it goes.
+   * @returns {Promise<object>} How far that scrolled the page, in CSS pixels,
+   *   from where to where, where it ended as a percentage of how far the page
+   *   can scroll, and the viewport's height.
+   */
+  async measureScroll(navigate, options) {
     // Watching first, so the scroll can't come before the page listens.
     try {
-      await this.sendQuery("SmartActionsPage:WatchScroll");
+      await this.sendQuery("SmartActionsPage:WatchScroll", options);
     } finally {
       navigate();
     }
     return this.sendQuery("SmartActionsPage:Scrolled");
+  }
+
+  receiveMessage({ name, data }) {
+    const browser = this.browsingContext.top.embedderElement;
+    if (name == "SmartActionsPage:Measured" && browser) {
+      lazy.SmartActionsJumps.onMeasured(browser, data);
+    }
+  }
+
+  /**
+   * @param {number} top - Where to scroll the page to.
+   * @param {boolean} smooth
+   */
+  scrollTo(top, smooth) {
+    return this.sendQuery("SmartActionsPage:ScrollTo", { smooth, top });
   }
 }
