@@ -36,6 +36,8 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
  */
 
 const lazy = XPCOMUtils.declareLazy({
+  ModelAccounts:
+    "moz-src:///browser/components/aiwindow/models/ModelAccounts.sys.mjs",
   getSmartPageName:
     "chrome://browser/content/aiwindow/modules/TrustedInternalURLs.mjs",
   SmartWindowAvailability:
@@ -557,6 +559,19 @@ async function resolveInferenceModel(feature, config, opts = {}) {
  * @returns {Promise<{engine: openAIEngine, parameters: inferenceParams}>}
  */
 export async function buildEngineForFeature(feature, opts = {}) {
+  const account =
+    opts.modelChoiceIdOverride ?? lazy.ModelAccounts.defaultChoice;
+  if (
+    feature === MODEL_FEATURES.CHAT &&
+    !opts.onDeviceOptions &&
+    lazy.ModelAccounts.isAccountChoice(account)
+  ) {
+    return {
+      engine: lazy.ModelAccounts.buildChatEngine(account),
+      parameters: {},
+    };
+  }
+
   const mainConfig = await selectFeatureConfig(feature, opts);
 
   let parameters = mainConfig.parameters ?? {};

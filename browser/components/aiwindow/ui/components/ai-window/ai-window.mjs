@@ -88,6 +88,8 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
   getAllModelsData:
     "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
+  ModelAccounts:
+    "moz-src:///browser/components/aiwindow/models/ModelAccounts.sys.mjs",
   getCurrentModelChoiceId:
     "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
   getCurrentModelName:
@@ -1181,6 +1183,7 @@ export class AIWindow extends MozLitElement {
         [lazy.AUTO_MODEL_CHOICE_ID]: autoModel,
       }),
       ...presetModels,
+      ...lazy.ModelAccounts.choices,
     };
   }
 
@@ -1219,11 +1222,12 @@ export class AIWindow extends MozLitElement {
 
   #onAvailableModelsChanged = async () => {
     await this.#loadAvailableModels();
-    this.#dropUnavailableAutoOverride();
+    this.#dropUnavailableModelOverride();
     const defaultModelChoiceId = lazy.getCurrentModelChoiceId();
     if (
       !this.#hasModelChoiceOverride &&
-      this.availableModels[defaultModelChoiceId]
+      (this.availableModels[defaultModelChoiceId] ||
+        lazy.ModelAccounts.isAccountChoice(this.#selectedModelChoiceId))
     ) {
       await this.#switchModel(defaultModelChoiceId, { isTabOverride: false });
     }
@@ -1232,15 +1236,15 @@ export class AIWindow extends MozLitElement {
   };
 
   /**
-   * Ignores a tab's Auto override while Auto isn't offered, so the tab uses
-   * the default model.
+   * Drop a tab override if Auto or a connected account becomes unavailable.
    */
-  #dropUnavailableAutoOverride() {
+  #dropUnavailableModelOverride() {
     if (
       !this.#hasModelChoiceOverride ||
-      this.#selectedModelChoiceId !== lazy.AUTO_MODEL_CHOICE_ID ||
+      (this.#selectedModelChoiceId !== lazy.AUTO_MODEL_CHOICE_ID &&
+        !lazy.ModelAccounts.isAccountChoice(this.#selectedModelChoiceId)) ||
       !this.availableModels ||
-      lazy.AUTO_MODEL_CHOICE_ID in this.availableModels
+      this.#selectedModelChoiceId in this.availableModels
     ) {
       return;
     }
@@ -1293,7 +1297,7 @@ export class AIWindow extends MozLitElement {
   restoreModelChoiceOverride(modelChoiceId) {
     this.#hasModelChoiceOverride = modelChoiceId !== null;
     this.#setModelChoice(modelChoiceId ?? lazy.getCurrentModelChoiceId());
-    this.#dropUnavailableAutoOverride();
+    this.#dropUnavailableModelOverride();
     this.#updateSmartbarModels(this.#smartbar);
   }
 
@@ -3309,7 +3313,11 @@ export class AIWindow extends MozLitElement {
       // Kicked off before the engine and prompt work, which it has no data
       // dependency on, so a cold or expired token doesn't add a round-trip
       // between the user hitting send and the request going out.
-      const tokenPromise = lazy.AuthProvider.getToken();
+      const tokenPromise = lazy.ModelAccounts.isAccountChoice(
+        this.#selectedModelChoiceId
+      )
+        ? null
+        : lazy.AuthProvider.getToken();
 
       const { engine, parameters } = await lazy.buildEngineForFeature(
         lazy.MODEL_FEATURES.CHAT,
@@ -3519,7 +3527,7 @@ export class AIWindow extends MozLitElement {
       );
     }
     if (changedProps.has("availableModels")) {
-      this.#dropUnavailableAutoOverride();
+      this.#dropUnavailableModelOverride();
       this.#setModelChoice(this.#selectedModelChoiceId);
       if (this.#smartbar) {
         this.#updateSmartbarModels(this.#smartbar);

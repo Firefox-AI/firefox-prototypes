@@ -43,6 +43,8 @@ firefox-appdir = "browser"
 
 ["test_Message.js"]
 
+["test_ModelAccounts.js"]
+
 ["test_PromptLoader_BrowserContext.js"]
 
 ["test_PromptOptimizer.js"]

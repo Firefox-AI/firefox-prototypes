@@ -11,5 +11,5 @@ const MODEL_ICON_URLS = {
 };
 
 export function getModelIconSrc(choiceId) {
-  return MODEL_ICON_URLS[choiceId];
+  return MODEL_ICON_URLS[choiceId] ?? MODEL_ICON_URLS[0];
 }

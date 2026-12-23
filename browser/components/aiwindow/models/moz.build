@@ -23,9 +23,12 @@ BROWSER_CHROME_MANIFESTS += [
 
 MOZ_SRC_FILES += [
     "AccessService.sys.mjs",
+    "AccountChat.sys.mjs",
     "AuthProvider.sys.mjs",
     "Chat.sys.mjs",
+    "ChatGPTAuth.sys.mjs",
     "ChatUtils.sys.mjs",
+    "ClaudeAuth.sys.mjs",
     "Conversation.sys.mjs",
     "ConversationSuggestions.sys.mjs",
     "HistoryThumbnails.sys.mjs",
@@ -33,6 +36,7 @@ MOZ_SRC_FILES += [
     "ManageTabs.sys.mjs",
     "Message.sys.mjs",
     "MLPAErrors.sys.mjs",
+    "ModelAccounts.sys.mjs",
     "openAIEngine.sys.mjs",
     "PageContent.sys.mjs",
     "PreferencesNavMap.sys.mjs",

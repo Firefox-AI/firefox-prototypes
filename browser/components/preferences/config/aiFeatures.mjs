@@ -34,6 +34,12 @@ const lazy = XPCOMUtils.declareLazy({
   GenAI: "moz-src:///browser/components/genai/GenAI.sys.mjs",
   MemoryStore:
     "moz-src:///browser/components/aiwindow/models/memories/MemoryStore.sys.mjs",
+  ModelAccounts:
+    "moz-src:///browser/components/aiwindow/models/ModelAccounts.sys.mjs",
+  ChatGPTAuthError:
+    "moz-src:///browser/components/aiwindow/models/ChatGPTAuth.sys.mjs",
+  MODELS_DATA_CHANGED_TOPIC:
+    "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
   getCachedModelsData:
     "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
   getModelDisplayOrder:
@@ -43,6 +49,238 @@ const lazy = XPCOMUtils.declareLazy({
 });
 
 let previousAssistantModel = "No model";
+
+class SmartWindowAccounts extends MozLitElement {
+  static properties = {
+    busy: { state: true },
+    status: { state: true },
+    openAIStatus: { state: true },
+  };
+
+  static queries = { keyInput: "#claude-key" };
+
+  #attempt;
+  #signInErrorCode;
+  #retryClientId;
+  #refresh = () => this.requestUpdate();
+
+  connectedCallback() {
+    super.connectedCallback();
+    Services.obs.addObserver(this.#refresh, lazy.MODELS_DATA_CHANGED_TOPIC);
+  }
+
+  disconnectedCallback() {
+    Services.obs.removeObserver(this.#refresh, lazy.MODELS_DATA_CHANGED_TOPIC);
+    this.#attempt?.abort();
+    this.#retryClientId = null;
+    super.disconnectedCallback();
+  }
+
+  #authorize(url) {
+    const { gBrowser } = window.browsingContext.topChromeWindow;
+    const tab = gBrowser.addTab(url, {
+      triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal(
+        {}
+      ),
+    });
+    const cancel = () => this.#attempt.abort();
+    tab.addEventListener("TabClose", cancel);
+    gBrowser.selectedTab = tab;
+    return () => {
+      tab.removeEventListener("TabClose", cancel);
+      if (tab.isConnected && !tab.closing) {
+        gBrowser.removeTab(tab);
+      }
+      this.openAIStatus = "smart-window-accounts-openai-verifying";
+    };
+  }
+
+  async #connect(provider, useKey = false) {
+    if (this.busy) {
+      return;
+    }
+    let apiKey;
+    if (useKey) {
+      apiKey = this.keyInput.value.trim();
+      this.keyInput.value = "";
+      if (!apiKey) {
+        this.keyInput.focus();
+        return;
+      }
+    }
+    this.busy = provider;
+    this.#signInErrorCode = null;
+    const openAI = provider === "openai";
+    const retryClientId = this.#retryClientId;
+    this.#retryClientId = null;
+    this.status = openAI ? null : "smart-window-accounts-connecting";
+    this.openAIStatus = openAI ? "smart-window-accounts-connecting" : null;
+    this.#attempt = new AbortController();
+    let authenticated = false;
+    try {
+      await lazy.ModelAccounts.connect(provider, {
+        signal: this.#attempt.signal,
+        apiKey,
+        retryClientId,
+        openTab: url => this.#authorize(url),
+        onAuthenticated: () => {
+          authenticated = true;
+          if (openAI) {
+            this.openAIStatus = "smart-window-accounts-openai-loading";
+          }
+        },
+      });
+      this.openAIStatus = null;
+      this.status = "smart-window-accounts-connected";
+    } catch (error) {
+      if (this.#attempt.signal.aborted) {
+        this.openAIStatus = null;
+        this.status = null;
+      } else if (!openAI) {
+        this.status = "smart-window-accounts-error";
+      } else if (authenticated) {
+        this.openAIStatus = "smart-window-accounts-openai-models-error";
+      } else if (error.name === "NotAllowedError") {
+        this.openAIStatus = "smart-window-accounts-openai-permission-error";
+      } else if (
+        error instanceof lazy.ChatGPTAuthError &&
+        error.retryClientId
+      ) {
+        this.#retryClientId = error.retryClientId;
+        this.openAIStatus = "smart-window-accounts-openai-retry";
+      } else {
+        this.#signInErrorCode =
+          (error instanceof lazy.ChatGPTAuthError && error.code) || "sign-in";
+        this.openAIStatus = "smart-window-accounts-openai-sign-in-error";
+      }
+    } finally {
+      this.#attempt = null;
+      this.busy = null;
+    }
+  }
+
+  async #disconnect(provider) {
+    this.busy = provider;
+    this.status = null;
+    try {
+      await lazy.ModelAccounts.disconnect(provider);
+      this.status = "smart-window-accounts-disconnected";
+    } catch {
+      this.status = "smart-window-accounts-revoke-error";
+    } finally {
+      this.busy = null;
+    }
+  }
+
+  #row(provider) {
+    const accounts = lazy.ModelAccounts;
+    const openAI = provider === "openai";
+    if (accounts.isConnected(provider)) {
+      return html`<moz-box-item
+        data-l10n-id=${openAI
+          ? "smart-window-accounts-openai-connected"
+          : "smart-window-accounts-anthropic-connected"}
+      >
+        <moz-button
+          slot="actions"
+          ?disabled=${!!this.busy}
+          data-l10n-id=${openAI
+            ? "smart-window-accounts-disconnect-openai"
+            : "smart-window-accounts-disconnect-anthropic"}
+          @click=${() => this.#disconnect(provider)}
+        ></moz-button>
+      </moz-box-item>`;
+    }
+
+    const connecting = openAI && this.busy === provider && !!this.#attempt;
+    const signInId = openAI
+      ? "smart-window-accounts-sign-in-openai"
+      : "smart-window-accounts-sign-in-anthropic";
+    return html`
+      <moz-box-item
+        data-l10n-id=${openAI
+          ? "smart-window-accounts-openai"
+          : "smart-window-accounts-anthropic"}
+      >
+        ${openAI
+          ? html`<span slot="description" role="status">
+              <span
+                data-l10n-id=${this.openAIStatus ??
+                "smart-window-accounts-openai-description"}
+              ></span>
+              ${this.#signInErrorCode
+                ? html`<bdi dir="ltr">(${this.#signInErrorCode})</bdi>`
+                : nothing}
+            </span>`
+          : nothing}
+        <moz-button
+          slot="actions"
+          ?disabled=${!!this.busy && !connecting}
+          data-l10n-id=${connecting ? "smart-window-accounts-cancel" : signInId}
+          @click=${() => {
+            if (connecting) {
+              this.#attempt.abort();
+            } else if (openAI || accounts.hasClaudeCLI) {
+              this.#connect(provider);
+            } else {
+              window.browsingContext.topChromeWindow.openWebLinkIn(
+                "https://platform.claude.com/keys/api-keys",
+                "tab"
+              );
+              this.status = "smart-window-accounts-key-instructions";
+            }
+          }}
+        ></moz-button>
+      </moz-box-item>
+      ${!openAI
+        ? html` <moz-box-item>
+            <moz-input-password
+              id="claude-key"
+              autocomplete="off"
+              data-l10n-id="smart-window-accounts-key"
+              @keydown=${event => {
+                if (event.key === "Enter") {
+                  this.#connect(provider, true);
+                }
+              }}
+            ></moz-input-password>
+            <moz-button
+              slot="actions"
+              ?disabled=${!!this.busy}
+              data-l10n-id="smart-window-accounts-use-key"
+              @click=${() => this.#connect(provider, true)}
+            ></moz-button>
+          </moz-box-item>`
+        : nothing}
+    `;
+  }
+
+  render() {
+    if (!lazy.ModelAccounts.enabled) {
+      return nothing;
+    }
+    return html`
+      <moz-fieldset headinglevel="3" data-l10n-id="smart-window-accounts">
+        <moz-box-group>
+          ${this.#row("openai")} ${this.#row("anthropic")}
+        </moz-box-group>
+        <div role="status">
+          ${this.status
+            ? html`<span data-l10n-id=${this.status}></span>`
+            : nothing}
+          ${this.#attempt && this.busy !== "openai"
+            ? html`<moz-button
+                data-l10n-id="smart-window-accounts-cancel"
+                @click=${() => this.#attempt.abort()}
+              ></moz-button>`
+            : nothing}
+        </div>
+      </moz-fieldset>
+    `;
+  }
+}
+customElements.define("smart-window-accounts", SmartWindowAccounts);
+Preferences.addSetting({ id: "smartWindowAccounts" });
 
 Preferences.addAll([
   // ML Chat Provider
@@ -878,6 +1116,17 @@ Preferences.addSetting({
   let customRadioSelected = false;
   Preferences.addSetting({
     id: "modelSelection",
+    setup(emitChange) {
+      const refresh = () => {
+        if (lazy.ModelAccounts.defaultChoice) {
+          customRadioSelected = false;
+        }
+        emitChange();
+      };
+      Services.obs.addObserver(refresh, lazy.MODELS_DATA_CHANGED_TOPIC);
+      return () =>
+        Services.obs.removeObserver(refresh, lazy.MODELS_DATA_CHANGED_TOPIC);
+    },
     deps: [
       "smartWindowModel",
       "smartWindowFirstRunModelChoice",
@@ -888,7 +1137,16 @@ Preferences.addSetting({
       const customOption = config.options.find(option => option.value === "0");
       return {
         ...config,
-        options: [...buildModelOptions(), customOption],
+        options: [
+          ...buildModelOptions(),
+          ...Object.entries(lazy.ModelAccounts.choices).map(([id, choice]) => ({
+            key: id,
+            value: id,
+            l10nId: "smart-window-accounts-choice",
+            l10nArgs: { provider: choice.brandName, model: choice.shortName },
+          })),
+          customOption,
+        ],
       };
     },
     get(_, deps) {
@@ -896,7 +1154,9 @@ Preferences.addSetting({
         return "0";
       }
 
-      const modelChoice = deps.smartWindowFirstRunModelChoice.value;
+      const modelChoice =
+        lazy.ModelAccounts.defaultChoice ??
+        deps.smartWindowFirstRunModelChoice.value;
       if (modelChoice) {
         return modelChoice;
       }
@@ -905,6 +1165,13 @@ Preferences.addSetting({
       return null;
     },
     set(value, deps, setting) {
+      if (lazy.ModelAccounts.isAccountChoice(value)) {
+        lazy.ModelAccounts.select(value);
+        return;
+      }
+      if (lazy.ModelAccounts.defaultChoice) {
+        lazy.ModelAccounts.select(null);
+      }
       const prev = deps.smartWindowFirstRunModelChoice.value;
       previousAssistantModel = prev
         ? lazy.getCachedModelsData()[String(prev)].model
@@ -927,7 +1194,7 @@ Preferences.addSetting({
     onUserChange(value, _) {
       // sending telemetry only for the preset models
       // custom model telemetry is sent after user hits the save button
-      if (value !== "0") {
+      if (value !== "0" && !lazy.ModelAccounts.isAccountChoice(value)) {
         const new_model = lazy.getCachedModelsData()[String(value)].model;
         Glean.smartWindow.settingsModel.record({
           previous_model: previousAssistantModel,
@@ -1830,6 +2097,10 @@ SettingGroupManager.registerGroups({
             ],
           },
         ],
+      },
+      {
+        id: "smartWindowAccounts",
+        control: "smart-window-accounts",
       },
     ],
   },

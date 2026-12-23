@@ -21,6 +21,8 @@ export const AUTO_MODEL_CHOICE_ID = "4";
 const RS_AI_WINDOW_COLLECTION = "ai-window-prompts";
 
 const lazy = XPCOMUtils.declareLazy({
+  ModelAccounts:
+    "moz-src:///browser/components/aiwindow/models/ModelAccounts.sys.mjs",
   RemoteSettings: "resource://services-settings/remote-settings.sys.mjs",
 });
 
@@ -543,6 +545,9 @@ export async function resolveChatModelChoice(
   choiceId,
   maxMajorVersion = FEATURE_MAJOR_VERSIONS[MODEL_FEATURES.CHAT]
 ) {
+  if (lazy.ModelAccounts.isAccountChoice(choiceId)) {
+    return lazy.ModelAccounts.choices[choiceId] ?? null;
+  }
   if (choiceId === "0") {
     // Custom model - no RS lookup needed. Return the complete custom entry from
     // the fallback so it carries its label like every other choice.
@@ -707,7 +712,9 @@ export async function getAllModelsData() {
  * @returns {{[key: string]: ModelChoiceData}}
  */
 export function getCachedModelsData() {
-  return _modelsDataCache ?? FALLBACK_MODELS;
+  const data = _modelsDataCache ?? FALLBACK_MODELS;
+  const choices = lazy.ModelAccounts.choices;
+  return Object.keys(choices).length ? { ...data, ...choices } : data;
 }
 
 export function getCurrentModelName() {
@@ -715,7 +722,10 @@ export function getCurrentModelName() {
 }
 
 export function getCurrentModelChoiceId() {
-  return Services.prefs.getStringPref(MODEL_CHOICE_PREF, "");
+  return (
+    lazy.ModelAccounts.defaultChoice ??
+    Services.prefs.getStringPref(MODEL_CHOICE_PREF, "")
+  );
 }
 
 /**

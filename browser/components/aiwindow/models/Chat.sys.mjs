@@ -149,8 +149,11 @@ Object.assign(Chat, {
       err.clientReason = "missingBrowsingContext";
       throw err;
     }
-    const token = await (tokenPromise ?? AuthProvider.getToken());
-    if (!token) {
+    const accountModel = conversation.engine?.isAccountModel;
+    const token = accountModel
+      ? null
+      : await (tokenPromise ?? AuthProvider.getToken());
+    if (!accountModel && !token) {
       console.error("fetchWithHistory Account Token null or undefined");
       const tokenError = new Error("Token unavailable");
       tokenError.clientReason = "fxaTokenUnavailable";

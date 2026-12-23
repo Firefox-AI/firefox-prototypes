@@ -33,6 +33,8 @@ const { getModelDisplayOrder, AUTO_MODEL_CHOICE_ID, isAutoModelEnabled } =
       );
 
 const BUTTON_LABEL_L10N_IDS = {
+  openai: "smart-window-accounts-openai-detail",
+  anthropic: "smart-window-accounts-anthropic-detail",
   0: "aiwindow-input-model-select-button-label-custom",
   1: "aiwindow-input-model-select-button-label-fast",
   2: "aiwindow-input-model-select-button-label-allpurpose",
@@ -242,7 +244,7 @@ export class InputModelSelect extends MozLitElement {
               </span>
               <span
                 class="model-item-details"
-                data-l10n-id=${detailsL10nIds[item.index]}
+                data-l10n-id=${detailsL10nIds[item.provider ?? item.index]}
               ></span>
             </span>
             ${item.model === this.selectedModelId
