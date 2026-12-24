@@ -71,6 +71,7 @@ targeting, use separate messages instead.
 - [`selectableProfilesUpdated`](#selectableprofilesupdated)
 - [`smartWindowNewTab`](#smartwindownewtab)
 - [`nimbusUpdate`](#nimbusupdate)
+- [`pageKindRead`](#pagekindread)
 - [`lastWindowClose`](#lastwindowclose)
 
 ### `openArticleURL`
@@ -757,4 +758,42 @@ countdown; returning starts a fresh one.
   trigger: { id: "splitViewUsed" },
   targeting: "splitViewCreateCount > 1"
 }
+```
+
+### `pageKindRead`
+
+Fires once a page has loaded and the metadata it declares, such as schema.org's `Recipe`, says what
+kind of page it is. The metadata is read on the device. The kinds and their facts are those of
+`KINDS` in `browser/components/aiwindow/ui/modules/SmartActionsKinds.sys.mjs`, so adding one needs
+a patch.
+
+Filter with `params`. Without them, every kind matches.
+
+```js
+{
+  trigger: { id: "pageKindRead", params: ["recipe", "movie"] }
+}
+```
+
+The context has `pageKind`, and `pageFacts` with the facts the page gives: a number for one that is
+a number, or `true` for anything else. Names, prices and addresses are left out.
+
+```js
+// A recipe that takes an hour or more and says how many it serves, shown in the
+// selected tab of a classic window.
+{
+  trigger: { id: "pageKindRead", params: ["recipe"] },
+  targeting: "pageFacts.minutes >= 60 && pageFacts.servings && browserIsSelected && !isAIWindow"
+}
+```
+
+```{note}
+  A page is read on each load while any message uses this trigger, even one whose
+  targeting never matches. Send such messages through Nimbus instead of building
+  them into Firefox.
+
+  Having seen a message for one kind says that someone viewed such a page, and
+  the message's telemetry has its ID, so keep to kinds that many sites have. The
+  trigger never fires in private windows, or on pages whose title or address
+  looks sensitive.
 ```

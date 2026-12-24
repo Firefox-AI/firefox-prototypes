@@ -12,7 +12,13 @@ const lazy = XPCOMUtils.declareLazy({
   ASRouterTargeting: "resource:///modules/asrouter/ASRouterTargeting.sys.mjs",
   BrowserUtils: "resource://gre/modules/BrowserUtils.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
+  declaredInfo:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsPageInfo.sys.mjs",
   EveryWindow: "resource:///modules/EveryWindow.sys.mjs",
+  isSensitive:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs",
+  readStructuredMetadata:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsPageInfo.sys.mjs",
   FeatureCalloutBroker:
     "resource:///modules/asrouter/FeatureCalloutBroker.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
@@ -818,6 +824,93 @@ export const ASRouterTriggerListeners = new Map([
             });
           }
         }
+      },
+    },
+  ],
+
+  /**
+   * Notifies the trigger handler once a page has loaded and what it declares
+   * itself to be, like a recipe, was read on the device. Reading takes a query
+   * to the page, so this only runs while a message uses it. Skips private
+   * windows and pages whose title or address looks sensitive.
+   *
+   * Messages learn the kind and which facts the page gives, not names, prices
+   * or addresses, which could single out a page.
+   */
+  [
+    "pageKindRead",
+    {
+      id: "pageKindRead",
+      _initialized: false,
+      _triggerHandler: null,
+
+      init(triggerHandler) {
+        if (!this._initialized) {
+          lazy.EveryWindow.registerCallback(
+            this.id,
+            win => {
+              if (!isPrivateWindow(win)) {
+                win.gBrowser.addTabsProgressListener(this);
+              }
+            },
+            win => {
+              if (!isPrivateWindow(win)) {
+                win.gBrowser.removeTabsProgressListener(this);
+              }
+            }
+          );
+          this._initialized = true;
+        }
+        this._triggerHandler = triggerHandler;
+      },
+
+      uninit() {
+        if (this._initialized) {
+          lazy.EveryWindow.unregisterCallback(this.id);
+          this._initialized = false;
+          this._triggerHandler = null;
+        }
+      },
+
+      onStateChange(browser, webProgress, _request, flags) {
+        if (
+          webProgress.isTopLevel &&
+          flags & Ci.nsIWebProgressListener.STATE_STOP &&
+          flags & Ci.nsIWebProgressListener.STATE_IS_NETWORK
+        ) {
+          this._readKind(browser).catch(console.error);
+        }
+      },
+
+      async _readKind(browser) {
+        const { contentTitle, currentURI } = browser;
+        const url = currentURI.specIgnoringRef;
+        if (
+          (!currentURI.schemeIs("http") && !currentURI.schemeIs("https")) ||
+          lazy.isSensitive(contentTitle, url)
+        ) {
+          return;
+        }
+        const metadata = await lazy.readStructuredMetadata(browser);
+        const { kind, ...facts } =
+          (metadata && lazy.declaredInfo(metadata, url)) || {};
+        // The last message using this can go away during the read.
+        if (!kind || !this._triggerHandler) {
+          return;
+        }
+        const pageFacts = Object.fromEntries(
+          Object.entries(facts)
+            .filter(([, value]) => value)
+            .map(([name, value]) => [
+              name,
+              typeof value === "number" ? value : true,
+            ])
+        );
+        this._triggerHandler(browser, {
+          id: this.id,
+          context: { pageFacts, pageKind: kind },
+          param: { type: kind },
+        });
       },
     },
   ],

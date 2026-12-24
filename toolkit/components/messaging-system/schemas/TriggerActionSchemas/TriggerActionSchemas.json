@@ -670,6 +670,42 @@
           "properties": {
             "id": {
               "type": "string",
+              "enum": ["pageKindRead"]
+            },
+            "params": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Kinds of page to match, such as recipe. Any kind matches without it."
+            },
+            "context": {
+              "type": "object",
+              "properties": {
+                "pageFacts": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": ["number", "boolean"]
+                  },
+                  "description": "The facts the page gives, by name: its value for a number, such as a recipe's minutes, or true for anything else. Facts it doesn't give are missing."
+                },
+                "pageKind": {
+                  "type": "string",
+                  "description": "What the page declares it is, such as recipe"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "required": ["id"],
+          "description": "Happens once a page has loaded and the metadata it declares says what kind of page it is. Never in private windows."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
               "enum": ["nimbusUpdate"]
             }
           },
