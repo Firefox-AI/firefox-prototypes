@@ -35,6 +35,7 @@ MOZ_SRC_FILES += [
     "MLPAErrors.sys.mjs",
     "openAIEngine.sys.mjs",
     "PageContent.sys.mjs",
+    "PageIdeas.sys.mjs",
     "PreferencesNavMap.sys.mjs",
     "PromptLoader.sys.mjs",
     "PromptOptimizer.sys.mjs",

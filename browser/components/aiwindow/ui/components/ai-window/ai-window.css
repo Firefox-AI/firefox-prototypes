@@ -32,6 +32,7 @@
     "heading"
     "smartbar"
     "prompts"
+    "personalized-topic"
     "topsites"
     "promo"
     "resume-section"
@@ -39,7 +40,7 @@
     "footer";
   /* Preserve space above the heading as the resume section grows, and a
    * minimum gap above the footer so it doesn't crowd short content. */
-  grid-template-rows: 0 minmax(var(--space-xlarge), 1fr) auto auto auto auto auto auto minmax(var(--size-item-xlarge), 1fr) auto;
+  grid-template-rows: 0 minmax(var(--space-xlarge), 1fr) auto auto auto auto auto auto auto minmax(var(--size-item-xlarge), 1fr) auto;
   align-content: stretch;
   /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
   box-shadow: var(--smartwindow-main-box-shadow);
@@ -331,6 +332,20 @@ moz-button.close-sidebar-button {
 
 smartwindow-heading {
   grid-area: heading;
+
+  :host(.chat-active) & {
+    display: none;
+  }
+}
+
+smartwindow-personalized-topic {
+  box-sizing: border-box;
+  grid-area: personalized-topic;
+  margin-block-start: var(--space-xlarge);
+  /* Wider than the smartbar, to fit three stories and three searches a row. */
+  max-width: calc(2 * var(--size-layout-xlarge));
+  padding-inline: var(--space-xlarge);
+  width: 100%;
 
   :host(.chat-active) & {
     display: none;

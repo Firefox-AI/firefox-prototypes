@@ -45,6 +45,9 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsPageInfo.sys.mjs",
   SmartActionsToolbar:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsToolbar.sys.mjs",
+  personalizedNewTabEnabled: {
+    pref: "browser.smartwindow.personalizedNewTab.enabled",
+  },
 });
 
 const VISIBILITY_MARKUP = `
@@ -70,6 +73,8 @@ const OPTIONS_MARKUP = `
       <menuitem data-action="watch" data-l10n-id="smart-actions-customize-watch"
                 type="checkbox"/>
       <menuitem data-action="smart_page" data-l10n-id="smart-actions-customize-smart-page"
+                type="checkbox"/>
+      <menuitem data-action="story" data-l10n-id="smart-actions-customize-story"
                 type="checkbox"/>
       <menuitem data-action="group" data-l10n-id="smart-actions-customize-group"
                 type="checkbox"/>
@@ -230,6 +235,9 @@ export const SmartActionsMenu = {
     setupVisibility(items);
     items.querySelector("[data-pref=experimental]").hidden =
       !prefValues.experimentalMenu;
+    if (!lazy.personalizedNewTabEnabled) {
+      items.querySelector("[data-action=story]").remove();
+    }
     if (prefValues.experimental && prefValues.experimentalMenu) {
       items.append(
         popup.ownerDocument.createXULElement("menuseparator"),

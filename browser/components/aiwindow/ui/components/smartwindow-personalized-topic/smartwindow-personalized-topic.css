@@ -1,0 +1,102 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+:host {
+  display: block;
+}
+
+section {
+  background-color: var(--background-color-box);
+  border-radius: var(--border-radius-large);
+  box-shadow: var(--box-shadow-level-1);
+  color: var(--text-color);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-large);
+  padding: var(--space-large) var(--space-xlarge);
+  text-align: start;
+
+  @media (forced-colors) {
+    border: var(--border-width) solid var(--border-color);
+  }
+}
+
+header,
+.plan {
+  align-items: center;
+  display: flex;
+  gap: var(--space-large);
+  justify-content: space-between;
+}
+
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
+
+h2 {
+  font-size: var(--font-size-xlarge);
+}
+
+h3 {
+  font-size: var(--font-size-large);
+}
+
+ul {
+  display: grid;
+  gap: var(--space-large);
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  list-style: none;
+  padding: 0;
+}
+
+a {
+  color: inherit;
+  display: flex;
+  gap: var(--space-medium);
+  text-decoration: none;
+
+  &:hover .story-title {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    border-radius: var(--border-radius-small);
+    outline: var(--focus-outline);
+    outline-offset: var(--focus-outline-offset);
+  }
+}
+
+img {
+  aspect-ratio: 1;
+  border-radius: var(--border-radius-small);
+  flex-shrink: 0;
+  height: var(--size-image-large);
+  object-fit: cover;
+  width: var(--size-image-large);
+}
+
+.story-text {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--font-size-small);
+  gap: var(--space-xxsmall);
+}
+
+.story-title {
+  font-weight: var(--font-weight-semibold);
+}
+
+.searches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-small);
+}
+
+.note {
+  color: var(--text-color-deemphasized);
+  font-size: var(--font-size-small);
+}

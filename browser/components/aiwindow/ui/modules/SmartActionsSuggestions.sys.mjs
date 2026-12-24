@@ -356,7 +356,7 @@ export async function skipReason(browser, automatic) {
  * @returns {boolean} Whether any looks sensitive, as history does for
  *   memories.
  */
-function isSensitive(...texts) {
+export function isSensitive(...texts) {
   const detector = lazy.sensitiveInfoDetector;
   return texts.some(
     text =>

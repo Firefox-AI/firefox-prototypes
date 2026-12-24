@@ -103,3 +103,21 @@ export function getTabWithURL(url) {
 
   return null;
 }
+
+/**
+ * Finds the open tab a conversation can read a page from: any in a Smart
+ * Window, or one the user acted on in a classic window.
+ *
+ * @param {string} url
+ * @param {Conversation} conversation
+ * @returns {?MozTabbrowserTab}
+ */
+export function getReadableTab(url, conversation) {
+  return (
+    getTabWithURL(url) ??
+    conversation.grantedTabs?.find(
+      tab => tab.linkedBrowser?.currentURI.specIgnoringRef == url
+    ) ??
+    null
+  );
+}

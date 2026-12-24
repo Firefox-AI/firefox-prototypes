@@ -199,6 +199,9 @@
       "chrome://browser/content/aiwindow/components/smartwindow-panel-list.mjs": [
         "../../../browser/components/aiwindow/ui/components/smartwindow-panel-list/smartwindow-panel-list.mjs"
       ],
+      "chrome://browser/content/aiwindow/components/smartwindow-personalized-topic.mjs": [
+        "../../../browser/components/aiwindow/ui/components/smartwindow-personalized-topic/smartwindow-personalized-topic.mjs"
+      ],
       "chrome://browser/content/aiwindow/components/smartwindow-promo.mjs": [
         "../../../browser/components/aiwindow/ui/components/smartwindow-promo/smartwindow-promo.mjs"
       ],
