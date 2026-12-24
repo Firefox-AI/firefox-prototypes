@@ -66,6 +66,9 @@ ChromeUtils.defineESModuleGetters(lazy, {
   OnDeviceModelManager:
     // eslint-disable-next-line mozilla/no-browser-refs-in-toolkit
     "moz-src:///browser/components/preferences/OnDeviceModelManager.sys.mjs",
+  PersonalizedNewTab:
+    // eslint-disable-next-line mozilla/no-browser-refs-in-toolkit
+    "moz-src:///browser/components/aiwindow/ui/modules/PersonalizedNewTab.sys.mjs",
   PlacesTransactions: "resource://gre/modules/PlacesTransactions.sys.mjs",
   // eslint-disable-next-line mozilla/no-browser-refs-in-toolkit
   PlacesUIUtils: "moz-src:///browser/components/places/PlacesUIUtils.sys.mjs",
@@ -1289,6 +1292,9 @@ export const SpecialMessageActions = {
         break;
       case "ACCEPT_SMARTWINDOW_TOU":
         Services.obs.notifyObservers(null, "smartwindow-tou-accepted");
+        break;
+      case "PLAN_FROM_PAGE":
+        await lazy.PersonalizedNewTab.planFromClassic(browser);
         break;
       case "CREATE_NEW_SELECTABLE_PROFILE":
         this.createAndOpenProfile();

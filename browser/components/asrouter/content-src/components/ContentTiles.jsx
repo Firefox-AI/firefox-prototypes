@@ -10,6 +10,7 @@ import { MobileDownloads } from "./MobileDownloads";
 import { MultiSelect } from "./MultiSelect";
 import { TextAreaTile } from "./TextAreaTile";
 import { EmbeddedMigrationWizard } from "./EmbeddedMigrationWizard";
+import { EmbeddedSmartWindowSetup } from "./EmbeddedSmartWindowSetup";
 import { EmbeddedThemePicker } from "./EmbeddedThemePicker";
 import { EmbeddedFxBackupOptIn } from "./EmbeddedFxBackupOptIn";
 import { ActionChecklist } from "./ActionChecklist";
@@ -92,7 +93,10 @@ export const ContentTiles = props => {
       const tilesArray = Array.isArray(tiles) ? tiles : [tiles];
 
       tilesArray.forEach((tile, index) => {
-        if (tile.type !== "multiselect" || !tile.data) {
+        if (
+          !["multiselect", "smartwindow-setup"].includes(tile.type) ||
+          !tile.data
+        ) {
           return;
         }
 
@@ -247,6 +251,7 @@ export const ContentTiles = props => {
     return activeMultiSelect?.[`tile-${index}`];
   }
 
+  // eslint-disable-next-line complexity
   const renderContentTile = (tile, index = 0) => {
     const isExpanded = expandedTileIndex === index;
     const { header, title, subtitle } = tile;
@@ -360,6 +365,16 @@ export const ContentTiles = props => {
                 )}
                 setActiveMultiSelect={props.setActiveMultiSelect}
                 multiSelectId={`tile-${index}`}
+              />
+            )}
+            {tile.type === "smartwindow-setup" && tile.data && (
+              <EmbeddedSmartWindowSetup
+                activeMultiSelect={getTileActiveMultiSelect(
+                  props.activeMultiSelect,
+                  index
+                )}
+                multiSelectId={`tile-${index}`}
+                setActiveMultiSelect={props.setActiveMultiSelect}
               />
             )}
             {tile.type === "textarea" && tile.data && (
