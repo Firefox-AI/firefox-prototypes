@@ -7,6 +7,10 @@ const { ASRouter } = ChromeUtils.importESModule(
   "resource:///modules/asrouter/ASRouter.sys.mjs"
 );
 
+const { ASRouterTargeting } = ChromeUtils.importESModule(
+  "resource:///modules/asrouter/ASRouterTargeting.sys.mjs"
+);
+
 ChromeUtils.defineLazyGetter(this, "SearchTestUtils", () => {
   const { SearchTestUtils: module } = ChromeUtils.importESModule(
     "resource://testing-common/SearchTestUtils.sys.mjs"
@@ -1715,4 +1719,79 @@ add_task(async function test_splitViewUsed_uninit_cancels_pending_timer() {
       "splitViewUsed trigger does not fire after uninit even if a timer was pending"
     );
   });
+});
+
+add_task(async function test_pageKindRead() {
+  const recipeUrl = `${getRootDirectory(gTestPath).replace(
+    "chrome://mochitests/content",
+    "https://example.com"
+  )}page_kind_recipe.html`;
+  const trigger = ASRouterTriggerListeners.get("pageKindRead");
+  const handler = sinon.stub();
+  trigger.uninit();
+  trigger.init(handler);
+
+  await BrowserTestUtils.withNewTab(recipeUrl, async browser => {
+    await TestUtils.waitForCondition(
+      () => handler.called,
+      "Waiting for the recipe to be read"
+    );
+    const [triggeringBrowser, fired] = handler.firstCall.args;
+    Assert.equal(triggeringBrowser, browser, "Fired for the recipe's tab");
+    Assert.deepEqual(
+      fired,
+      {
+        context: {
+          pageFacts: { minutes: 75, servings: 6, steps: true },
+          pageKind: "recipe",
+        },
+        id: "pageKindRead",
+        param: { type: "recipe" },
+      },
+      "Gives the kind and numbers, but not the text of a fact"
+    );
+    for (const [params, matches] of [
+      [["recipe"], true],
+      [["movie", "trip"], false],
+      [undefined, true],
+    ]) {
+      Assert.equal(
+        !!ASRouterTargeting.isTriggerMatch(fired, { id: fired.id, params }),
+        matches,
+        `Matches a message for ${params ?? "any kind"}: ${matches}`
+      );
+    }
+
+    handler.resetHistory();
+    const read = sinon.spy(trigger, "_readKind");
+    await waitForUrlLoad("https://example.com/");
+    await TestUtils.waitForCondition(
+      () => read.called,
+      "Waiting for the plain page to be read"
+    );
+    await read.lastCall.returnValue;
+    Assert.ok(!handler.called, "Doesn't fire for a page of no kind");
+    read.restore();
+  });
+
+  trigger.uninit();
+  handler.resetHistory();
+  await BrowserTestUtils.withNewTab(recipeUrl, () => {
+    Assert.ok(!handler.called, "Doesn't fire once no message uses it");
+  });
+});
+
+add_task(async function test_pageKindRead_private_window() {
+  const trigger = ASRouterTriggerListeners.get("pageKindRead");
+  const read = sinon.spy(trigger, "_readKind");
+  trigger.init(sinon.stub());
+  const win = await BrowserTestUtils.openNewBrowserWindow({ private: true });
+  await BrowserTestUtils.openNewForegroundTab(
+    win.gBrowser,
+    "https://example.com/"
+  );
+  Assert.ok(!read.called, "Doesn't read pages in private windows");
+  await BrowserTestUtils.closeWindow(win);
+  trigger.uninit();
+  read.restore();
 });

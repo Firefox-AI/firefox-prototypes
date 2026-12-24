@@ -2,6 +2,7 @@
 support-files = [
   "../../../../extensions/newtab/test/browser/blue_page.html",
   "head.js",
+  "page_kind_recipe.html",
 ]
 
 ["browser_asrouter_bug1761522.js"]
