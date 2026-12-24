@@ -220,6 +220,16 @@ export const KINDS = {
         "smart-actions-watch-event-condition",
       ],
   },
+  movie: {
+    facts: (reader, movie) => ({
+      minutes: lazy.minutes(reader.text(movie.duration)),
+    }),
+    smartPage: () => [
+      "smart-actions-smart-page-movie-night",
+      "smart-actions-smart-page-movie-night-focus",
+    ],
+    types: ["Movie"],
+  },
   job: {
     facts: (reader, job) => ({
       org: lazy.shortName(

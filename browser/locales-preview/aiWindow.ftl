@@ -515,6 +515,10 @@ smart-actions-smart-page-packing-list =
     .label = Packing list for this trip
     .tooltiptext = Create a { -smart-page-brand-name } with what to pack
 smart-actions-smart-page-packing-list-focus = A packing list for this trip’s activities and places
+smart-actions-smart-page-movie-night =
+    .label = Plan a movie night
+    .tooltiptext = Create a { -smart-page-brand-name } with what to notice, what to watch next and an evening plan
+smart-actions-smart-page-movie-night-focus = A movie night around this film: what it’s about without spoilers, what to notice while watching, three films by the same people to watch next and why, and a simple timeline for the evening with snacks
 smart-actions-smart-page-night-out =
     .label = Plan your night at { $venue }
     .tooltiptext = Create a { -smart-page-brand-name } planning this event
@@ -853,3 +857,4 @@ smartwindow-digest-form-save =
     .label = Save changes
 smartwindow-digest-form-error-description = Enter what you want this digest to cover.
 smartwindow-digest-form-error-url = Enter a valid website address.
+
