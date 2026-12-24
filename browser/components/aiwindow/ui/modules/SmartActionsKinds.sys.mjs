@@ -113,6 +113,10 @@ export const KINDS = {
   },
   movie: {
     compare: true,
+    smartPage: () => [
+      "smart-actions-smart-page-movie-night",
+      "smart-actions-smart-page-movie-night-focus",
+    ],
   },
   product: {
     group: "smart-actions-group-products",
