@@ -226,6 +226,7 @@ panel-list:not(:defined) {
 @import "../components/DiscoveryStreamComponents/ReportContent/ReportContent";
 @import "../components/DiscoveryStreamComponents/PersonalizedCard/PersonalizedCard";
 @import "../components/MessageWrapper/MessageWrapper";
+@import "../components/PersonalizedTopic/PersonalizedTopic";
 
 // @experiment(remove) { bug 2069496 }
 // After CardSections: reuses its nova-section-card-medium mixin, and the

@@ -28,6 +28,7 @@ import { WallpaperFeatureHighlight } from "../DiscoveryStreamComponents/FeatureH
 import { ActivationWindowMessage } from "../ActivationWindowMessage/ActivationWindowMessage";
 import { MessageWrapper } from "content-src/components/MessageWrapper/MessageWrapper";
 import { ExternalComponentWrapper } from "content-src/components/ExternalComponentWrapper/ExternalComponentWrapper";
+import { PersonalizedTopic } from "content-src/components/PersonalizedTopic/PersonalizedTopic";
 import {
   ASROUTER_NEWTAB_MESSAGE_POSITIONS,
   shouldShowOMCHighlight,
@@ -1245,7 +1246,14 @@ export class BaseContent extends React.PureComponent {
           <DiscoveryStreamBase
             locale={props.App.locale}
             spocsLoading={this.isSpocsOnDemandExpired}
-            aboveContentFeed={aboveContentFeedMessage}
+            aboveContentFeed={
+              <React.Fragment>
+                {aboveContentFeedMessage}
+                <ErrorBoundary>
+                  <PersonalizedTopic />
+                </ErrorBoundary>
+              </React.Fragment>
+            }
           />
         </ErrorBoundary>
       );
