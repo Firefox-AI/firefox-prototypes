@@ -11,6 +11,7 @@ import "chrome://global/content/elements/moz-toggle.mjs";
 import "chrome://global/content/elements/moz-button.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/smartwindow-option-select.mjs";
+import { MEMORIES_OPTIONS } from "chrome://browser/content/aiwindow/components/smartwindow-setup-choices.mjs";
 
 const {
   AUTO_MODEL_CHOICE_ID,
@@ -74,29 +75,6 @@ function getModelOptions(models) {
       return option;
     });
 }
-
-const MEMORIES_OPTIONS = [
-  {
-    value: "both",
-    l10nId: "smartwindow-onboarding-memories-both",
-    descriptionL10nId: "smartwindow-onboarding-memories-both-description",
-  },
-  {
-    value: "browsing",
-    l10nId: "smartwindow-onboarding-memories-browsing",
-    descriptionL10nId: "smartwindow-onboarding-memories-browsing-description",
-  },
-  {
-    value: "chats",
-    l10nId: "smartwindow-onboarding-memories-chats",
-    descriptionL10nId: "smartwindow-onboarding-memories-chats-description",
-  },
-  {
-    value: "none",
-    l10nId: "smartwindow-onboarding-memories-none",
-    descriptionL10nId: "smartwindow-onboarding-memories-none-description",
-  },
-];
 
 /**
  * First-run UI. Emits smartwindow-onboarding:save with the three choices

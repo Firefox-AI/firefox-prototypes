@@ -962,7 +962,10 @@ export class WelcomeScreen extends React.PureComponent {
     let multiSelectActions = [];
 
     const processTile = (tile, tileIndex) => {
-      if (tile?.type !== "multiselect" || !Array.isArray(tile.data)) {
+      if (
+        !["multiselect", "smartwindow-setup"].includes(tile?.type) ||
+        !Array.isArray(tile.data)
+      ) {
         return;
       }
 

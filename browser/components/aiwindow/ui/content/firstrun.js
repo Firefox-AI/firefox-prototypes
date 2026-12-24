@@ -638,18 +638,12 @@ function getMemoriesChoice() {
 }
 
 function saveSinglePageOnboarding({ detail }) {
-  const { prefs, source } = MEMORIES_CHOICES[detail.memoriesChoice];
-  const [fromConversation, fromHistory] = prefs;
-  Services.prefs.setStringPref(MODEL_PREF, detail.modelChoiceId);
+  const [fromConversation, fromHistory] =
+    MEMORIES_CHOICES[detail.memoriesChoice].prefs;
   Services.prefs.setBoolPref(MEMORIES_FROM_CONVERSATION_PREF, fromConversation);
   Services.prefs.setBoolPref(MEMORIES_FROM_HISTORY_PREF, fromHistory);
   Services.prefs.setBoolPref(IS_DEFAULT_WINDOW_PREF, detail.isDefaultWindow);
-  Services.prefs.setBoolPref(FIRST_RUN_COMPLETE_PREF, true);
-  Glean.smartWindow.onboardingComplete.record({
-    model: detail.modelChoiceId,
-    memory_source: source,
-    setdefault_source: setDefaultSource(detail.isDefaultWindow),
-  });
+  lazy.AIWindow.completeFirstRun(detail.modelChoiceId);
   topChromeWindow.openLinkIn(
     Services.urlFormatter.formatURL(
       Services.prefs.getStringPref(

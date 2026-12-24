@@ -7,6 +7,8 @@ support-files = [
 
 ["browser_firstrun_multistage.js"]
 
+["browser_firstrun_set_up_access.js"]
+
 ["browser_firstrun_single_page.js"]
 
 ["browser_firstrun_window.js"]

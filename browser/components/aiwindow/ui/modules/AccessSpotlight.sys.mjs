@@ -59,8 +59,9 @@ const SMART_WINDOW_LINKS = {
  *
  * @param {object} options
  * @param {string} options.id The Spotlight message ID
- * @param {string} options.titleId Fluent ID of the title
- * @param {string} [options.subtitleId] Fluent ID of the subtitle
+ * @param {object} options.title The title's text, as a string_id or raw
+ * @param {object} [options.subtitle] The subtitle's text, likewise
+ * @param {object[]} [options.tiles] The tiles above the text blocks
  * @param {object[]} options.texts The text blocks above the buttons
  * @param {object} options.links The link actions the texts' link_keys name
  * @param {object} options.acceptAction What Agree and continue does
@@ -68,8 +69,9 @@ const SMART_WINDOW_LINKS = {
  */
 function termsOfUseMessage({
   id,
-  titleId,
-  subtitleId,
+  title,
+  subtitle,
+  tiles,
   texts,
   links,
   acceptAction,
@@ -94,15 +96,11 @@ function termsOfUseMessage({
               height: "167px",
               width: "280px",
             },
-            title: {
-              fontSize: "26px",
-              string_id: titleId,
-            },
-            ...(subtitleId && {
-              subtitle: {
-                fontSize: "15px",
-                string_id: subtitleId,
-              },
+            title: { fontSize: "26px", ...title },
+            ...(subtitle && { subtitle: { fontSize: "15px", ...subtitle } }),
+            ...(tiles && {
+              tiles,
+              tiles_container: { style: { marginInline: "32px" } },
             }),
             above_button_content: texts,
             ...links,
@@ -138,10 +136,31 @@ function termsOfUseMessage({
   };
 }
 
+/**
+ * Shows a message whose accept button records the Smart Window Terms of Use.
+ *
+ * @param {Browser} browser
+ * @param {object} message
+ * @returns {Promise<boolean>} Whether the user accepted
+ */
+async function showForAcceptance(browser, message) {
+  let accepted = false;
+  const observer = () => {
+    accepted = true;
+  };
+  Services.obs.addObserver(observer, ACCEPTED_TOPIC);
+  try {
+    await lazy.Spotlight.showSpotlightDialog(browser, message);
+  } finally {
+    Services.obs.removeObserver(observer, ACCEPTED_TOPIC);
+  }
+  return accepted;
+}
+
 const TOU_GUEST_MESSAGE = termsOfUseMessage({
   id: "AI_WINDOW_TOU_GUEST_MODAL",
-  titleId: "smartwindow-guest-tou-title",
-  subtitleId: "smartwindow-guest-tou-intro",
+  title: { string_id: "smartwindow-guest-tou-title" },
+  subtitle: { string_id: "smartwindow-guest-tou-intro" },
   texts: [
     {
       type: "text",
@@ -160,6 +179,90 @@ const TOU_GUEST_MESSAGE = termsOfUseMessage({
     navigate: true,
   },
 });
+
+/**
+ * @param {string} pref - A boolean pref.
+ * @param {boolean} value
+ * @returns {object} The action that sets it.
+ */
+function setPref(pref, value) {
+  return { type: "SET_PREF", data: { pref: { name: pref, value } } };
+}
+
+/**
+ * @param {string} id
+ * @param {string} pref - The boolean pref the choice sets when accepting.
+ * @param {boolean} defaultValue
+ * @returns {object} A choice of the setup tile.
+ */
+function setupChoice(id, pref, defaultValue) {
+  return {
+    id,
+    defaultValue,
+    action: setPref(pref, true),
+    uncheckedAction: setPref(pref, false),
+  };
+}
+
+/**
+ * Builds the modal that asks for the terms and first run's choices together.
+ *
+ * @param {string} title
+ * @returns {object} The Spotlight message
+ */
+function setupMessage(title) {
+  return termsOfUseMessage({
+    id: "AI_WINDOW_SETUP_MODAL",
+    title: { raw: title },
+    subtitle: {
+      raw: "Turn on Smart features in Firefox. They send what they need to AI models through Mozilla.",
+    },
+    tiles: [
+      {
+        type: "smartwindow-setup",
+        data: [
+          setupChoice(
+            "memories-chats",
+            "browser.smartwindow.memories.generateFromConversation",
+            true
+          ),
+          setupChoice(
+            "memories-browsing",
+            "browser.smartwindow.memories.generateFromHistory",
+            true
+          ),
+          setupChoice(
+            "set-default-window",
+            "browser.smartwindow.isDefaultWindow",
+            false
+          ),
+        ],
+      },
+    ],
+    texts: [
+      {
+        type: "text",
+        text: {
+          string_id: "smartwindow-guest-tou-body",
+          fontSize: "13px",
+          marginBlock: "0 16px",
+          marginInline: "32px",
+        },
+        link_keys: Object.keys(SMART_WINDOW_LINKS),
+      },
+    ],
+    links: SMART_WINDOW_LINKS,
+    acceptAction: {
+      type: "MULTI_ACTION",
+      collectSelect: true,
+      navigate: true,
+      data: {
+        orderedExecution: true,
+        actions: [{ type: "ACCEPT_SMARTWINDOW_TOU" }],
+      },
+    },
+  });
+}
 
 /**
  * Builds the modal that asks for the Firefox Terms of Use, and for the Smart
@@ -190,7 +293,7 @@ function firefoxTermsOfUseMessage(includeSmartWindowTerms) {
   });
   return termsOfUseMessage({
     id: "AI_WINDOW_FIREFOX_TOU_MODAL",
-    titleId: "smartwindow-firefox-tou-title",
+    title: { string_id: "smartwindow-firefox-tou-title" },
     texts: [
       line("smartwindow-firefox-tou-body-intro"),
       line(
@@ -344,20 +447,23 @@ export const AccessSpotlight = {
     const message = needsFirefoxTerms
       ? firefoxTermsOfUseMessage(needsSmartWindowTerms)
       : TOU_GUEST_MESSAGE;
-    let accepted = false;
-    const observer = () => {
-      accepted = true;
-    };
-    Services.obs.addObserver(observer, ACCEPTED_TOPIC);
-    try {
-      await lazy.Spotlight.showSpotlightDialog(browser, message);
-    } finally {
-      Services.obs.removeObserver(observer, ACCEPTED_TOPIC);
-    }
+    const accepted = await showForAcceptance(browser, message);
     if (needsFirefoxTerms && !needsSmartWindowTerms) {
       return lazy.AuthProvider.hasFirefoxToUConsent;
     }
     return accepted;
+  },
+
+  /**
+   * Shows the Smart Window Terms of Use with first run's choices, for a classic
+   * window. The choices are saved only when accepting.
+   *
+   * @param {Browser} browser
+   * @param {string} title - What accepting is for.
+   * @returns {Promise<boolean>} Whether the user accepted
+   */
+  showSetup(browser, title) {
+    return showForAcceptance(browser, setupMessage(title));
   },
 
   /**

@@ -214,6 +214,9 @@
       "chrome://browser/content/aiwindow/components/smartwindow-resume-section.mjs": [
         "../../../browser/components/aiwindow/ui/components/smartwindow-resume-section/smartwindow-resume-section.mjs"
       ],
+      "chrome://browser/content/aiwindow/components/smartwindow-setup-choices.mjs": [
+        "../../../browser/components/aiwindow/ui/components/smartwindow-setup-choices/smartwindow-setup-choices.mjs"
+      ],
       "chrome://browser/content/aiwindow/components/smartwindow-smartbar-glow.mjs": [
         "../../../browser/components/aiwindow/ui/components/smartwindow-smartbar-glow/smartwindow-smartbar-glow.mjs"
       ],

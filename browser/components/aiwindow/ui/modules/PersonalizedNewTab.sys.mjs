@@ -60,6 +60,7 @@ const MAX_TOPICS = 10;
 // A topic whose request failed waits this long, or each new tab would retry.
 const RETRY_MS = 60 * 60 * 1000;
 const TRIGGER = "personalized_newtab";
+const CALLOUT_TRIGGER = `asrouter-${TRIGGER}`;
 
 /**
  * What to remember of each kind of page besides its name, and the Fluent id of
@@ -102,6 +103,16 @@ const PAGES = {
     details: (reader, trip) => ({ stops: names(reader, trip.itinerary, 8) }),
     planFocusId: "smartwindow-personalized-topic-plan-trip",
   },
+};
+
+/**
+ * What accepting is for, on the screen that asks for the terms.
+ */
+const SETUP_TITLES = {
+  movie: "Plan your movie night",
+  recipe: "Plan your recipe",
+  stay: "Plan your stay",
+  trip: "Plan your trip",
 };
 
 /**
@@ -303,10 +314,38 @@ class PersonalizedNewTabSingleton {
   }
 
   /**
+   * Makes the page's plan in a new Smart Window, after getting access. For a
+   * message shown on the page, by the pageKindRead trigger.
+   *
+   * @param {MozBrowser} browser
+   */
+  async planFromClassic(browser) {
+    const topic = await this.#readTopic(browser);
+    if (
+      !topic ||
+      !(await lazy.AIWindow.setUpAccess(browser, {
+        title: SETUP_TITLES[topic.kind],
+        trigger: CALLOUT_TRIGGER,
+      }))
+    ) {
+      return;
+    }
+    if (lazy.learnsFromBrowsing) {
+      await this.#remember(topic);
+    }
+    await this.#makePlan(
+      await lazy.AIWindow.openSmartWindow(browser, CALLOUT_TRIGGER),
+      topic,
+      CALLOUT_TRIGGER
+    );
+  }
+
+  /**
    * @param {Window} win
    * @param {Topic} topic
+   * @param {string} source - Where it was asked for, for telemetry.
    */
-  async #makePlan(win, topic) {
+  async #makePlan(win, topic, source) {
     const focus = await win.document.l10n.formatValue(
       PAGES[topic.kind].planFocusId
     );
@@ -320,7 +359,7 @@ class PersonalizedNewTabSingleton {
     await lazy.AIWindow.createAITab(
       win,
       [topic.url],
-      TRIGGER,
+      source,
       [focus, topic.ideas?.plan.description].filter(Boolean).join(". "),
       { grantedTabs: tabs, openWhenReady: true }
     );
@@ -389,7 +428,7 @@ class PersonalizedNewTabSingleton {
           if (topic.plan) {
             win.openTrustedLinkIn(topic.plan.viewerURL, where);
           } else {
-            await this.#makePlan(win, topic);
+            await this.#makePlan(win, topic, TRIGGER);
           }
           break;
         case "open-story":

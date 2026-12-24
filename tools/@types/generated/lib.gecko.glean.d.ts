@@ -351,7 +351,7 @@ interface GleanImpl {
     modelResponse: GleanEventWithExtras<{ auth_provider?: string, chat_id?: string, duration?: string|number, error?: string, http_status?: string|number, intent?: string, is_retry?: string|boolean, latency?: string|number, location?: string, memories?: string|number, message_seq?: string|number, model?: string, request_id?: string, tokens?: string|number }>;
     navigateSubmit: GleanEventWithExtras<{ chat_id?: string, detected_intent?: string, length?: string|number, location?: string, message_seq?: string|number, model?: string, submit_type?: string }>;
     onboardingBackNavigate: GleanEventWithExtras<{ message_id?: string }>;
-    onboardingComplete: GleanEventWithExtras<{ memory_source?: string, model?: string, setdefault_source?: string }>;
+    onboardingComplete: GleanEventWithExtras<{ memory_source?: string, model?: string, setdefault_source?: string, trigger?: string }>;
     onboardingMemoriesNavigate: GleanEventWithExtras<{ source?: string }>;
     onboardingMemoriesSettings: GleanEventWithExtras<{ source?: string }>;
     onboardingModelNavigate: GleanEventWithExtras<{ model?: string }>;

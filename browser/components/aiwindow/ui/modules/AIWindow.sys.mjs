@@ -43,12 +43,16 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/AIWindowToolbarButtons.sys.mjs",
   AccessService:
     "moz-src:///browser/components/aiwindow/models/AccessService.sys.mjs",
+  AccessSpotlight:
+    "moz-src:///browser/components/aiwindow/ui/modules/AccessSpotlight.sys.mjs",
   AuthImplSelector:
     "moz-src:///browser/components/aiwindow/models/auth/AuthImplSelector.sys.mjs",
   AuthProvider:
     "moz-src:///browser/components/aiwindow/models/AuthProvider.sys.mjs",
   FxaSignedInWatcher:
     "moz-src:///browser/components/aiwindow/models/auth/FxaSignedInWatcher.sys.mjs",
+  AUTO_MODEL_CHOICE_ID:
+    "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   HomePage: "resource:///modules/HomePage.sys.mjs",
   AIWindowUI:
@@ -1052,6 +1056,95 @@ export const AIWindow = {
       console.error("Error launching AI window:", e);
       return false;
     }
+  },
+
+  /**
+   * Gets access for a feature offered in a classic window, which stays classic.
+   * Someone who hasn't used Smart Window yet is asked for its terms and first
+   * run's choices on one screen, which are saved only when accepting. What
+   * comes next is up to the feature.
+   *
+   * @param {MozBrowser} browser - Where the feature was offered.
+   * @param {object} options
+   * @param {string} options.title - What accepting is for, shown as the
+   *   screen's title.
+   * @param {string} options.trigger - The feature, for telemetry.
+   * @returns {Promise<boolean>} Whether the feature can run.
+   */
+  async setUpAccess(browser, { title, trigger }) {
+    if (this.isBlocked) {
+      return false;
+    }
+    try {
+      if (!lazy.hasFirstrunCompleted) {
+        if (!(await lazy.AccessSpotlight.showSetup(browser, title))) {
+          return false;
+        }
+        lazy.AuthProvider.recordToUConsent(trigger);
+      }
+      if (!(await lazy.AuthProvider.maybeSignIn(browser))) {
+        return false;
+      }
+    } catch (error) {
+      console.error("Couldn't get access to Smart Window:", error);
+      return false;
+    }
+    if (!this.isAllowed) {
+      Services.prefs.setBoolPref(PREF_SMARTWINDOW_ENABLED, true);
+    }
+    if (!lazy.hasFirstrunCompleted) {
+      this.completeFirstRun(lazy.AUTO_MODEL_CHOICE_ID, trigger);
+    }
+    return true;
+  },
+
+  /**
+   * Completes first run, once its other choices are saved in their prefs.
+   *
+   * @param {string} modelChoiceId
+   * @param {string} trigger - The feature that asked, for telemetry.
+   */
+  completeFirstRun(modelChoiceId, trigger) {
+    Services.prefs.setStringPref(
+      "browser.smartwindow.firstrun.modelChoice",
+      modelChoiceId
+    );
+    Services.prefs.setBoolPref(PREF_FIRSTRUN_HAS_COMPLETED, true);
+    const chosen = choices =>
+      Object.entries(choices)
+        .filter(([, pref]) => Services.prefs.getBoolPref(pref))
+        .map(([id]) => id)
+        .join(",");
+    Glean.smartWindow.onboardingComplete.record({
+      model: modelChoiceId,
+      memory_source: chosen({
+        "memories-chats":
+          "browser.smartwindow.memories.generateFromConversation",
+        "memories-browsing": "browser.smartwindow.memories.generateFromHistory",
+      }),
+      setdefault_source: chosen({
+        "set-default-window": "browser.smartwindow.isDefaultWindow",
+      }),
+      trigger,
+    });
+  },
+
+  /**
+   * Opens a Smart Window for someone who has access.
+   *
+   * @param {MozBrowser} browser - In the window it opens from.
+   * @param {string} trigger - What opened it, for telemetry.
+   * @returns {Promise<ChromeWindow>} The window, once its new tab shows.
+   */
+  async openSmartWindow(browser, trigger) {
+    this.recordLaunchCommandTelemetry(trigger, true);
+    const win = await lazy.BrowserWindowTracker.promiseOpenWindow({
+      aiWindow: true,
+      openerWindow: browser.documentGlobal,
+    });
+    this.recordOpenWindowTelemetry(trigger, win);
+    await win.gBrowserInit.firstContentWindowPaintPromise;
+    return win;
   },
 
   /**

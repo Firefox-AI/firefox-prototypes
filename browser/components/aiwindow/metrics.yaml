@@ -1784,6 +1784,12 @@ smart_window:
           list of set default checkbox ids the user had selected, for example:
           'set-default-window'. Empty string if the user deselects all options
         type: string
+      trigger:
+        description: >
+          The feature that asked for access from a classic window, like
+          asrouter-<source> for a messaging surface. Absent for Smart Window's
+          own first run.
+        type: string
     expires: never
 
   launch_command_invoked:
@@ -4390,7 +4396,8 @@ smart_window:
         type: string
         description: >
           How the generation was requested: tab_list, tab_group, fxms,
-          toolbar, chat, chat_followup, digest, or personalized_newtab
+          toolbar, chat, chat_followup, digest, or personalized_newtab.
+          Messaging surfaces append their own value as asrouter-<source>
       raw_content_len: &aitab_raw_content_len
         type: quantity
         unit: characters
