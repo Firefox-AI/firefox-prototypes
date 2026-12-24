@@ -64,6 +64,8 @@ const lazy = XPCOMUtils.declareLazy({
   NewTabPagePreloading:
     "moz-src:///browser/components/tabbrowser/NewTabPagePreloading.sys.mjs",
   NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
+  PersonalizedNewTab:
+    "moz-src:///browser/components/aiwindow/ui/modules/PersonalizedNewTab.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SearchUIUtils: "moz-src:///browser/components/search/SearchUIUtils.sys.mjs",
@@ -87,6 +89,18 @@ const lazy = XPCOMUtils.declareLazy({
     pref: PREF_FIRSTRUN_HAS_COMPLETED,
     onUpdate: (_pref, _previous, hasCompleted) =>
       hasCompleted && AIWindow._startSchedulers(),
+  },
+  personalizedNewTabEnabled: {
+    pref: "browser.smartwindow.personalizedNewTab.enabled",
+    onUpdate: (_pref, _previous, enabled) => {
+      for (const win of lazy.BrowserWindowTracker.orderedWindows) {
+        if (enabled) {
+          lazy.PersonalizedNewTab.init(win);
+        } else {
+          lazy.PersonalizedNewTab.uninit(win);
+        }
+      }
+    },
   },
 });
 
@@ -114,6 +128,9 @@ export const AIWindow = {
       this._windowStates.set(win, {});
       lazy.AIWindowToolbarButtons.updateWindow(win);
       lazy.SmartActionsToolbar.init(win);
+      if (lazy.personalizedNewTabEnabled) {
+        lazy.PersonalizedNewTab.init(win);
+      }
       const windowArgs = win?.arguments?.[1];
       if (
         windowArgs instanceof Ci.nsIPropertyBag2 &&
@@ -182,11 +199,13 @@ export const AIWindow = {
             !event.isPartialVisistsRemoval
           ) {
             lazy.ChatStore.deleteUrlFromMessages(event.url);
+            lazy.PersonalizedNewTab.forget(event.url);
           }
           break;
 
         case "history-cleared":
           lazy.ChatStore.deleteAllUrlsFromMessages();
+          lazy.PersonalizedNewTab.forget();
           break;
       }
     }
@@ -667,14 +686,27 @@ export const AIWindow = {
    *   requested from, for telemetry.
    * @param {string} [focus] - What the page focuses on, like "Plan a weekend
    *   in Lisbon".
+   * @param {object} [options]
+   * @param {MozTabbrowserTab[]} [options.grantedTabs] - Classic windows' tabs
+   *   the user asked to use, read in place of loading their pages again.
+   * @param {boolean} [options.openWhenReady] - Whether to open the page in the
+   *   tab without asking, if the tab still shows what it did.
+   * @returns {Promise<?{title: string, viewerURL: string}>} The page made.
    */
-  async createAITab(win, urls, source, focus) {
+  async createAITab(
+    win,
+    urls,
+    source,
+    focus,
+    { grantedTabs = [], openWhenReady = false } = {}
+  ) {
     const pageUrls = lazy.AITab.selectContextUrls(urls);
     if (!pageUrls.length) {
-      return;
+      return null;
     }
 
     const tab = win.gBrowser.selectedTab;
+    const startURL = tab.linkedBrowser.currentURI.spec;
     const generation = new AbortController();
     const stop = () => generation.abort();
     const listeners = new AbortController();
@@ -688,6 +720,7 @@ export const AIWindow = {
     // and none of the user's chats ends up owning it.
     const conversation = new lazy.ChatConversation({});
     conversation.aitabSource = source;
+    conversation.grantedTabs = grantedTabs;
     let result;
     try {
       result = await lazy.createAITab(
@@ -702,13 +735,22 @@ export const AIWindow = {
     }
 
     if (generation.signal.aborted) {
-      return;
+      return null;
     }
     if (!result?.uiData) {
       await notification.showFailed();
-      return;
+      return null;
     }
-    await notification.showReady(result.uiData.properties);
+    const page = result.uiData.properties;
+    if (lazy.personalizedNewTabEnabled && pageUrls.length == 1) {
+      await lazy.PersonalizedNewTab.recordPlan(pageUrls[0], page);
+    }
+    if (openWhenReady && tab.linkedBrowser.currentURI.spec == startURL) {
+      notification.open(page.viewerURL);
+    } else {
+      await notification.showReady(page);
+    }
+    return page;
   },
 
   /**

@@ -360,6 +360,9 @@ interface GleanImpl {
     onboardingSetdefaultNavigate: GleanEventWithExtras<{ source?: string }>;
     onboardingSetdefaultSettings: GleanEventWithExtras<{ source?: string }>;
     openWindow: GleanEventWithExtras<{ auth_provider?: string, fxa?: string|boolean, onboarding?: string|boolean, opened_tabs?: string|number, trigger?: string }>;
+    personalizedIdeasRequest: GleanEventWithExtras<{ candidates?: string|number, duration?: string|number, error?: string, input_tokens?: string|number, model?: string, output_tokens?: string|number, stories?: string|number }>;
+    personalizedTopicAction: GleanEventWithExtras<{ action?: string, has_plan?: string|boolean, position?: string|number, surface?: string }>;
+    personalizedTopicShown: GleanEventWithExtras<{ has_plan?: string|boolean, stories?: string|number, surface?: string }>;
     quickPromptClicked: GleanEventWithExtras<{ chat_id?: string, location?: string, message_seq?: string|number, starter?: string|boolean, starter_type?: string }>;
     quickPromptDisplayed: GleanEventWithExtras<{ chat_id?: string, location?: string, message_seq?: string|number, prompts?: string|number, resume_prompts?: string|number }>;
     removeTab: GleanEventWithExtras<{ chat_id?: string, location?: string, message_seq?: string|number, tabs_selected?: string|number }>;

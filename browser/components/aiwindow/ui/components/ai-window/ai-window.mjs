@@ -16,6 +16,8 @@ import "chrome://browser/content/aiwindow/components/smartwindow-digest-prompt.m
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/smartwindow-digest-create-menu.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
+import "chrome://browser/content/aiwindow/components/smartwindow-personalized-topic.mjs";
+// eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/smartwindow-promo.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/smartwindow-topsites.mjs";
@@ -119,6 +121,8 @@ const lazy = XPCOMUtils.declareLazy({
     "chrome://browser/content/urlbar/SmartbarMentionUtils.mjs",
   SmartWindowTelemetry:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartWindowTelemetry.sys.mjs",
+  PersonalizedNewTab:
+    "moz-src:///browser/components/aiwindow/ui/modules/PersonalizedNewTab.sys.mjs",
   ResumeActivity:
     "moz-src:///browser/components/aiwindow/ui/modules/ResumeActivity.sys.mjs",
   SmartActionsToolbar:
@@ -308,6 +312,7 @@ export class AIWindow extends MozLitElement {
     isGenerating: { type: Boolean, state: true },
     availableModels: { type: Object, state: true },
     selectedModelId: { type: String, state: true },
+    personalizedTopic: { type: Object, state: true },
     topSites: { type: Array, state: true },
     resumeCards: { type: Array, state: true },
     resumeCardsEmptyReason: { type: String, state: true },
@@ -625,6 +630,7 @@ export class AIWindow extends MozLitElement {
 
     this.mode = this.#detectModeFromContext();
     this.showStarters = false;
+    this.personalizedTopic = null;
     this.topSites = [];
     this.resumeCards = [];
     this.resumeCardsEmptyReason = null;
@@ -1374,6 +1380,7 @@ export class AIWindow extends MozLitElement {
     this.#swapConversation(this.#conversation);
 
     this.#syncTopSites();
+    this.#loadPersonalizedTopic();
 
     await this.#loadPendingConversation().catch(error => {
       console.error(
@@ -1916,6 +1923,40 @@ export class AIWindow extends MozLitElement {
       });
     }
   }
+
+  /**
+   * Shows ideas for a recent page. A preloaded tab waits until it's shown, so
+   * one that never is doesn't ask a model.
+   */
+  async #loadPersonalizedTopic() {
+    if (this.mode !== MODE.FULLPAGE) {
+      return;
+    }
+    if (this.ownerDocument.hidden) {
+      this.ownerDocument.addEventListener(
+        "visibilitychange",
+        () => this.#loadPersonalizedTopic(),
+        { once: true }
+      );
+      return;
+    }
+    this.personalizedTopic = await lazy.PersonalizedNewTab.getTopic(topic => {
+      this.personalizedTopic = topic;
+    });
+  }
+
+  #handlePersonalizedTopicAction = async ({ detail }) => {
+    const { id } = this.personalizedTopic;
+    const acting = lazy.PersonalizedNewTab.act(this.#topChromeWindow, {
+      ...detail,
+      id,
+      surface: "smart_window",
+    });
+    // Shows a plan being made, then what the action changed.
+    await this.#loadPersonalizedTopic();
+    await acting;
+    await this.#loadPersonalizedTopic();
+  };
 
   /**
    * Navigates the current tab to the selected Top Site.
@@ -4718,6 +4759,15 @@ export class AIWindow extends MozLitElement {
                     @SmartWindowPrompt:prompt-selected=${this
                       .#handlePromptSelected}
                   ></smartwindow-prompts>
+                `
+              : ""}
+            ${this.personalizedTopic
+              ? html`
+                  <smartwindow-personalized-topic
+                    .topic=${this.personalizedTopic}
+                    @smartwindow-personalized-topic:action=${this
+                      .#handlePersonalizedTopicAction}
+                  ></smartwindow-personalized-topic>
                 `
               : ""}
             ${this.startersResolved

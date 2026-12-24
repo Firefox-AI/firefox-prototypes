@@ -4390,7 +4390,7 @@ smart_window:
         type: string
         description: >
           How the generation was requested: tab_list, tab_group, fxms,
-          toolbar, chat, chat_followup, or digest
+          toolbar, chat, chat_followup, digest, or personalized_newtab
       raw_content_len: &aitab_raw_content_len
         type: quantity
         unit: characters
@@ -4508,3 +4508,100 @@ smart_window:
     notification_emails: *emails
     expires: never
     extra_keys: *aitab_complete_extra_keys
+
+  personalized_ideas_request:
+    type: event
+    description: |
+      Recorded when a request to a model for ideas about a recently viewed
+      page finishes, successfully or not.
+    bugs: &personalized_bugs
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=TBD
+    data_reviews: &personalized_data_reviews
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=TBD
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      candidates:
+        type: quantity
+        unit: stories
+        description: >
+          Number of New Tab's stories the model could choose from
+      duration:
+        type: quantity
+        unit: ms
+        description: >
+          Time from asking to having the ideas or failing
+      error:
+        type: string
+        description: >
+          request_failed or invalid_answer, or empty on success
+      input_tokens:
+        type: quantity
+        unit: tokens
+        description: >
+          Number of tokens sent, when the model gave it
+      model: *model
+      output_tokens:
+        type: quantity
+        unit: tokens
+        description: >
+          Number of tokens returned, when the model gave it
+      stories:
+        type: quantity
+        unit: stories
+        description: >
+          Number of stories picked, on success
+
+  personalized_topic_action:
+    type: event
+    description: |
+      Recorded when the user selects something in the ideas for a recently
+      viewed page.
+    bugs: *personalized_bugs
+    data_reviews: *personalized_data_reviews
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      action:
+        type: string
+        description: >
+          hide, open-plan, open-story or search
+      has_plan: &personalized_has_plan
+        type: boolean
+        description: >
+          Whether the page's plan was already made. Absent for the toolbar.
+      position:
+        type: quantity
+        unit: index
+        description: >
+          Which story or search, from 0. Absent for other actions and for the
+          toolbar, which shows one story.
+      surface: &personalized_surface
+        type: string
+        description: |
+          Where the ideas were shown:
+          - smart_window: Smart Window's new tab
+          - toolbar: the suggestions toolbar, for a story
+
+  personalized_topic_shown:
+    type: event
+    description: |
+      Recorded once per tab when it shows the ideas for a recently viewed page.
+    bugs: *personalized_bugs
+    data_reviews: *personalized_data_reviews
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      has_plan: *personalized_has_plan
+      stories:
+        type: quantity
+        unit: stories
+        description: >
+          Number of stories shown
+      surface: *personalized_surface

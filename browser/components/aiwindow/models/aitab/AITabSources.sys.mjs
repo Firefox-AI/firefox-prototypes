@@ -20,7 +20,7 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/ConversationStore.sys.mjs",
   GetPageContent:
     "moz-src:///browser/components/aiwindow/models/PageContent.sys.mjs",
-  getTabWithURL:
+  getReadableTab:
     "moz-src:///browser/components/aiwindow/models/TabUtils.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   console: () =>
@@ -216,7 +216,7 @@ export class AITabSources {
     const sourceParts = [];
     for (const [index, url] of urls.entries()) {
       // Prefer the open tab's title for the heading; fall back to the URL.
-      const tab = lazy.getTabWithURL(url);
+      const tab = lazy.getReadableTab(url, conversation);
       const heading = tab?.label || url;
       const text = texts[index];
       // Best-effort og:image lookup ("" when none cached), gated on the same

@@ -117,6 +117,16 @@ export class AITabCreationNotification {
   }
 
   /**
+   * Replaces the creating bar with the page itself.
+   *
+   * @param {string} viewerURL
+   */
+  open(viewerURL) {
+    this.#closeCreating();
+    this.#open(viewerURL, "current");
+  }
+
+  /**
    * Replaces the creating bar with one saying the page could not be created.
    */
   async showFailed() {

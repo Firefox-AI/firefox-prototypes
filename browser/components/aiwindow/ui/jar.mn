@@ -132,6 +132,8 @@ browser.jar:
   content/browser/aiwindow/components/smartwindow-digest-toast.mjs (components/smartwindow-digest-toast/smartwindow-digest-toast.mjs)
   content/browser/aiwindow/components/smartwindow-panel-list.css    (components/smartwindow-panel-list/smartwindow-panel-list.css)
   content/browser/aiwindow/components/smartwindow-panel-list.mjs    (components/smartwindow-panel-list/smartwindow-panel-list.mjs)
+  content/browser/aiwindow/components/smartwindow-personalized-topic.css (components/smartwindow-personalized-topic/smartwindow-personalized-topic.css)
+  content/browser/aiwindow/components/smartwindow-personalized-topic.mjs (components/smartwindow-personalized-topic/smartwindow-personalized-topic.mjs)
   content/browser/aiwindow/components/smartwindow-promo.css         (components/smartwindow-promo/smartwindow-promo.css)
   content/browser/aiwindow/components/smartwindow-promo.mjs         (components/smartwindow-promo/smartwindow-promo.mjs)
   content/browser/aiwindow/components/smartwindow-prompts.css       (components/smartwindow-prompts/smartwindow-prompts.css)

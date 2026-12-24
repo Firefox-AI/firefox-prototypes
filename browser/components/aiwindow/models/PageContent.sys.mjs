@@ -14,7 +14,7 @@ import { isSmartPageURL } from "chrome://browser/content/aiwindow/modules/Truste
 import { PageExtractorParent } from "resource://gre/actors/PageExtractorParent.sys.mjs";
 import { sanitizeUntrustedContent } from "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs";
 import { isAllowedURLProtocol } from "moz-src:///browser/components/aiwindow/models/SecurityProperties.sys.mjs";
-import { getTabWithURL } from "moz-src:///browser/components/aiwindow/models/TabUtils.sys.mjs";
+import { getReadableTab } from "moz-src:///browser/components/aiwindow/models/TabUtils.sys.mjs";
 
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
@@ -239,7 +239,10 @@ export class GetPageContent {
       // conversation state.
       return false;
     }
-    if (getTabWithURL(url) || conversation.getAllMentionURLs().has(url)) {
+    if (
+      getReadableTab(url, conversation) ||
+      conversation.getAllMentionURLs().has(url)
+    ) {
       // The user deliberately brought this page into the conversation —
       // it is open as a tab or was mentioned by them — so reading it
       // reflects direct user intent rather than a model-chosen fetch.
@@ -293,7 +296,7 @@ export class GetPageContent {
     // First try to get the contents from an existing tab. This is always allowed from
     // a security perspective as it doesn't involve a network request, so there is
     // no risk for data exfiltration.
-    const tab = getTabWithURL(url);
+    const tab = getReadableTab(url, conversation);
     if (tab) {
       // Extract the tab contents.
       const currentWindowContext =

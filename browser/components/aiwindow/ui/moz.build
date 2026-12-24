@@ -96,6 +96,7 @@ MOZ_SRC_FILES += [
     "modules/MonitorAttention.sys.mjs",
     "modules/MonitorPanel.sys.mjs",
     "modules/MonitorUIUtils.sys.mjs",
+    "modules/PersonalizedNewTab.sys.mjs",
     "modules/ResumeActivity.sys.mjs",
     "modules/SmartActionsCatalog.sys.mjs",
     "modules/SmartActionsKinds.sys.mjs",

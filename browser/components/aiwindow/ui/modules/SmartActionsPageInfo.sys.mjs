@@ -388,13 +388,15 @@ function pageVariants(reader, item, pageUrls) {
  *   tags were first declared on in this document, by identity, updated here.
  *   The same ones on another path are left over from the page before, unless
  *   the item or a variant, like another color, gives this page's address.
- * @returns {?PageInfo} What the page declares it is about. Only a single
+ * @returns {?{item: object, kind: ?string, reader: StructuredMetadataReader}}
+ *   The one item the page declares it is about, with only this page's variants,
+ *   or empty when only its Open Graph type says its kind. Only a single
  *   top-level item of a kind counts. This excludes product variants, a trip's
  *   days, a paywall's subscription and lists of several items of one kind.
  *   Null when what it declares is about another page instead, so out of
  *   date.
  */
-export function declaredInfo(metadata, page, declaredOn = new Map()) {
+export function declaredItem(metadata, page, declaredOn = new Map()) {
   const reader = new lazy.StructuredMetadataReader(metadata);
   const pageUrls = [page, metadata.canonicalUrl]
     .map(url => URL.parse(url ?? ""))
@@ -411,7 +413,7 @@ export function declaredInfo(metadata, page, declaredOn = new Map()) {
     declaredOn.set(identity(metadata.metaTags), path);
   }
   let outOfDate = false;
-  for (const [kind, { types, facts }] of Object.entries(KINDS)) {
+  for (const [kind, { types }] of Object.entries(KINDS)) {
     const items = reader.findItems(...types).filter(item => {
       if (reader.depthOf(item) != 0) {
         return false;
@@ -425,7 +427,7 @@ export function declaredInfo(metadata, page, declaredOn = new Map()) {
     if (items.length == 1) {
       declaredOn.set(identity(items[0]), path);
       const hasVariant = pageVariants(reader, items[0], pageUrls);
-      return { kind, ...facts?.(reader, { ...items[0], hasVariant }, page) };
+      return { item: { ...items[0], hasVariant }, kind, reader };
     }
   }
   if (outOfDate) {
@@ -436,13 +438,26 @@ export function declaredInfo(metadata, page, declaredOn = new Map()) {
   const kind = Object.keys(KINDS).find(name =>
     KINDS[name].ogTypes?.includes(ogType)
   );
-  if (!kind) {
-    return { kind: null };
-  }
-  if (oldTags) {
+  if (kind && oldTags) {
     return null;
   }
-  return { kind, ...KINDS[kind].facts?.(reader, {}, page) };
+  return { item: {}, kind: kind ?? null, reader };
+}
+
+/**
+ * @param {StructuredMetadata} metadata - As for declaredItem.
+ * @param {string} page - As for declaredItem.
+ * @param {Map<string, string>} [declaredOn] - As for declaredItem.
+ * @returns {?PageInfo} What the page declares it is about, or null when out of
+ *   date.
+ */
+export function declaredInfo(metadata, page, declaredOn) {
+  const declared = declaredItem(metadata, page, declaredOn);
+  if (!declared) {
+    return null;
+  }
+  const { item, kind, reader } = declared;
+  return { kind, ...KINDS[kind]?.facts?.(reader, item, page) };
 }
 
 /**

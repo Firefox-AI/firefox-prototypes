@@ -2523,6 +2523,11 @@ pref("browser.smartwindow.actionsToolbar.skipPlaceholders", "page_text,page_anch
 pref("browser.smartwindow.actionsToolbar.suggestionCache", 50);
 pref("browser.smartwindow.actionsToolbar.visible", true);
 pref("browser.smartwindow.pageMetadata.enabled", false);
+pref("browser.smartwindow.personalizedNewTab.enabled", false);
+pref("browser.smartwindow.personalizedNewTab.keepDays", 3);
+pref("browser.smartwindow.personalizedNewTab.logLevel", "Error");
+pref("browser.smartwindow.personalizedNewTab.maxRequestsPerDay", 10);
+pref("browser.smartwindow.personalizedNewTab.maxStories", 250);
 // Default endpoint for preset models
 pref("browser.smartwindow.endpoint", "https://mlpa-prod-prod-mozilla.freetls.fastly.net/v1");
 pref("browser.smartwindow.auth.impl", "fxa");

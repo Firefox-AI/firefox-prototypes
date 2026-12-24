@@ -343,6 +343,9 @@ smart-actions-customize-resume =
 smart-actions-customize-search =
     .label = Searches
     .accesskey = S
+smart-actions-customize-story =
+    .label = Stories
+    .accesskey = o
 smart-actions-customize-watch =
     .label = Page Watching
     .accesskey = W
@@ -585,6 +588,14 @@ smart-actions-jump-recipe =
 smart-actions-jump-steps =
     .label = Jump to the steps
     .tooltiptext = Scroll to the first step
+# Opens a news story New Tab already has that goes with the page.
+# Variables:
+#   $title (String) - The story's title.
+#   $why (String) - Why it goes with the page, in a few words from a model.
+#   $publisher (String) - Who published it.
+smart-actions-story =
+    .label = { $title }
+    .tooltiptext = { $title }: { $why } ({ $publisher })
 smart-actions-back-to-results =
     .label = Back to results
     .tooltiptext = Go back to the search results this page came from
@@ -858,3 +869,25 @@ smartwindow-digest-form-save =
 smartwindow-digest-form-error-description = Enter what you want this digest to cover.
 smartwindow-digest-form-error-url = Enter a valid website address.
 
+## Ideas on a new tab for a page viewed recently, like a recipe or a movie. Their
+## heading, plan, stories and searches come from a model.
+
+smartwindow-personalized-topic-loading = Finding ideas for what you were just doing…
+smartwindow-personalized-topic-hide =
+    .label = Hide this topic
+smartwindow-personalized-topic-open-plan =
+    .label = Open
+# Shown on the disabled button while the Smart Page is written.
+smartwindow-personalized-topic-making-plan =
+    .label = Making your plan…
+# Variables:
+#   $title (string) - Title of the web page the plan was made from.
+smartwindow-personalized-topic-made-from = Made from { $title }
+smartwindow-personalized-topic-reason = Based on a page you visited recently.
+
+## What the Smart Page for a kind of page holds. Not shown on the new tab: it's
+## sent to the assistant as what to make, and can show as the page's title.
+
+smartwindow-personalized-topic-plan-recipe = A plan for making this recipe: a timeline counting back from when to serve it, a shopping list grouped by aisle, and one simple thing to serve with it
+smartwindow-personalized-topic-plan-stay = A weekend around this place to stay: what to do each morning, afternoon and evening, and what to book ahead
+smartwindow-personalized-topic-plan-trip = A plan for this trip: each day at a glance, what to pack for it and what to sort out before leaving

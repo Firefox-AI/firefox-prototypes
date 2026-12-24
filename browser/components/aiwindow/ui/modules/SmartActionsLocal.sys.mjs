@@ -39,6 +39,8 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/models/memories/journeys/JourneyManager.sys.mjs",
   parsePrefList:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsSuggestions.sys.mjs",
+  PersonalizedNewTab:
+    "moz-src:///browser/components/aiwindow/ui/modules/PersonalizedNewTab.sys.mjs",
   ResumeActivity:
     "moz-src:///browser/components/aiwindow/ui/modules/ResumeActivity.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
@@ -64,6 +66,9 @@ const lazy = XPCOMUtils.declareLazy({
   },
   minTabsPerGroup: {
     pref: "browser.smartwindow.autoTabGrouping.minTabsPerGroup",
+  },
+  personalizedNewTabEnabled: {
+    pref: "browser.smartwindow.personalizedNewTab.enabled",
   },
 });
 
@@ -332,6 +337,38 @@ function smartPageAction(browser, info) {
 
 /**
  * @param {MozBrowser} browser
+ * @returns {?ToolbarAction} Opens the story that goes best with the page, once
+ *   a new tab has asked for ideas about it. Nothing is asked for here.
+ */
+function storyAction(browser) {
+  const story =
+    lazy.personalizedNewTabEnabled &&
+    lazy.PersonalizedNewTab.bestStory(browser.currentURI.specIgnoringRef);
+  return (
+    story && {
+      iconSrc: "chrome://browser/skin/reader-mode.svg",
+      l10nArgs: {
+        publisher: story.publisher,
+        title: story.title,
+        why: story.why,
+      },
+      l10nId: "smart-actions-story",
+      run() {
+        Glean.smartWindow.personalizedTopicAction.record({
+          action: "open-story",
+          surface: "toolbar",
+        });
+        browser.documentGlobal.openTrustedLinkIn(story.url, "tab", {
+          forceForeground: true,
+        });
+      },
+      type: "story",
+    }
+  );
+}
+
+/**
+ * @param {MozBrowser} browser
  * @returns {?ToolbarAction} Goes back to the search results this tab came
  *   from, when they are more than one page back.
  */
@@ -390,6 +427,7 @@ export function localActions(browser, onChange, disabled) {
     // Not looked up when turned off.
     !disabled.has("resume") && journeyAction(browser, onChange),
     smartPage && smartPageAction(browser, info),
+    storyAction(browser),
     watchAction(browser, info),
     info.steps &&
       KINDS[info.kind].jump && {

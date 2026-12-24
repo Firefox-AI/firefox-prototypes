@@ -91,6 +91,14 @@ export class Conversation {
    */
   serpUrlsForAnonymousFetch;
 
+  /**
+   * Classic windows' tabs the user asked to use, which this conversation can
+   * read as it does Smart Windows' tabs. Never saved.
+   *
+   * @type {MozTabbrowserTab[]}
+   */
+  grantedTabs = [];
+
   /** @type {Message[]} */
   #messages = [];
   /** @type {?AITask} */
