@@ -283,6 +283,7 @@ export const INITIAL_STATE = {
     // pref made it; `awardedAt` doubles as its id.
     celebration: null,
   },
+  PersonalizedTopic: { topic: null },
   RecentSearches: {
     initialized: false,
     /**
@@ -1293,6 +1294,13 @@ function PrivacyWidget(prevState = INITIAL_STATE.PrivacyWidget, action) {
   }
 }
 
+function PersonalizedTopic(
+  prevState = INITIAL_STATE.PersonalizedTopic,
+  action
+) {
+  return action.type === at.PERSONALIZED_TOPIC_UPDATE ? action.data : prevState;
+}
+
 function RecentSearches(prevState = INITIAL_STATE.RecentSearches, action) {
   switch (action.type) {
     case at.WIDGETS_RECENT_SEARCHES_UPDATE:
@@ -1501,6 +1509,7 @@ export const reducers = {
   ExtensionWidgets,
   ExtensionWidgetAbout,
   PrivacyWidget,
+  PersonalizedTopic,
   PictureOfTheDay,
   RecentSearches,
   Travel,

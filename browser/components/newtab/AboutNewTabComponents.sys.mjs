@@ -46,6 +46,7 @@ ChromeUtils.defineLazyGetter(lazy, "logConsole", function () {
  */
 class AboutNewTabComponentRegistry extends EventEmitter {
   static TYPES = Object.freeze({
+    PERSONALIZED_TOPIC: "PERSONALIZED_TOPIC",
     SEARCH: "SEARCH",
   });
   static UPDATED_EVENT = "updated";

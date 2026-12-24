@@ -4591,6 +4591,7 @@ smart_window:
         type: string
         description: |
           Where the ideas were shown:
+          - new_tab: New Tab, in a classic window
           - smart_window: Smart Window's new tab
           - toolbar: the suggestions toolbar, for a story
 

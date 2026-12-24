@@ -46,6 +46,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   NewTabMessaging: "resource://newtab/lib/NewTabMessaging.sys.mjs",
   NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
   PrefsFeed: "resource://newtab/lib/PrefsFeed.sys.mjs",
+  PersonalizedTopicFeed: "resource://newtab/lib/PersonalizedTopicFeed.sys.mjs",
   PlacesFeed: "resource://newtab/lib/PlacesFeed.sys.mjs",
   Region: "resource://gre/modules/Region.sys.mjs",
   RemoteRenderer: "resource://newtab/lib/RemoteRenderer.sys.mjs",
@@ -2860,6 +2861,12 @@ const FEEDS_DATA = [
     factory: () => new lazy.PrivacyFeed(),
     title:
       "Handles fetching the daily tracker-blocked count for the Privacy widget",
+    value: true,
+  },
+  {
+    name: "personalizedtopicfeed",
+    factory: () => new lazy.PersonalizedTopicFeed(),
+    title: "Gets ideas for what someone was just doing",
     value: true,
   },
   {

@@ -6886,6 +6886,9 @@
       "resource://newtab/lib/PersistentCache.sys.mjs": [
         "../../../browser/extensions/newtab/lib/PersistentCache.sys.mjs"
       ],
+      "resource://newtab/lib/PersonalizedTopicFeed.sys.mjs": [
+        "../../../browser/extensions/newtab/lib/PersonalizedTopicFeed.sys.mjs"
+      ],
       "resource://newtab/lib/PlacesFeed.sys.mjs": [
         "../../../browser/extensions/newtab/lib/PlacesFeed.sys.mjs"
       ],

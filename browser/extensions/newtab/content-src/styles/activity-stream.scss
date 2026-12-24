@@ -227,6 +227,7 @@ panel-list:not(:defined) {
 @import "../components/DiscoveryStreamComponents/ReportContent/ReportContent";
 @import "../components/DiscoveryStreamComponents/PersonalizedCard/PersonalizedCard";
 @import "../components/MessageWrapper/MessageWrapper";
+@import "../components/PersonalizedTopic/PersonalizedTopic";
 
 // Nova Component Styles
 // @nova-cleanup(merge-styles): Fold CardSections and DSCard into their

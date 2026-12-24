@@ -1399,6 +1399,7 @@ export interface Modules {
   "resource://newtab/lib/NewTabMerinoWrapper.sys.mjs": typeof import("resource://newtab/lib/NewTabMerinoWrapper.sys.mjs"),
   "resource://newtab/lib/NewTabMessaging.sys.mjs": typeof import("resource://newtab/lib/NewTabMessaging.sys.mjs"),
   "resource://newtab/lib/PersistentCache.sys.mjs": typeof import("resource://newtab/lib/PersistentCache.sys.mjs"),
+  "resource://newtab/lib/PersonalizedTopicFeed.sys.mjs": typeof import("resource://newtab/lib/PersonalizedTopicFeed.sys.mjs"),
   "resource://newtab/lib/PlacesFeed.sys.mjs": typeof import("resource://newtab/lib/PlacesFeed.sys.mjs"),
   "resource://newtab/lib/PrefsFeed.sys.mjs": typeof import("resource://newtab/lib/PrefsFeed.sys.mjs"),
   "resource://newtab/lib/RemoteRenderer.sys.mjs": typeof import("resource://newtab/lib/RemoteRenderer.sys.mjs"),
