@@ -7,6 +7,7 @@ import {
   actionCreators as ac,
 } from "resource://newtab/common/Actions.mjs";
 import { FIXTURE } from "resource://newtab/lib/ThemedSections/ThemedSectionsFixture.sys.mjs";
+import { keywordLabel } from "resource://newtab/lib/ThemedSections/ThemedSectionsKeywords.sys.mjs";
 
 const lazy = {};
 
@@ -218,9 +219,10 @@ export class ThemedSectionsFeed {
     if (liveLabel) {
       return liveLabel;
     }
-    return entry.query
+    const shipped = entry.query
       ? FIXTURE.searches[normalize(entry.query)]
       : FIXTURE_PAGES.get(entry.href);
+    return shipped ?? keywordLabel(entry);
   }
 
   async buildSections() {

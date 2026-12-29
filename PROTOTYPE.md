@@ -1,8 +1,8 @@
 # Themed New Tab sections prototype
-**Branch:** themed-newtab-sections **Base:** origin/main a98a0a577b05 **Built:** 2026-12-28 (build cycle 7)
+**Branch:** themed-newtab-sections **Base:** origin/main a98a0a577b05 **Built:** 2026-12-29 (build cycle 7, plus keyword matching for pages you open yourself)
 
 ## What it does
-New Tab in the classic window groups the 100 most recent history entries by topic and shows up to three themed sections under the shortcuts row, in place of the widgets row and stories grid. A section with stories or a widget has a fixed history list on the left, under a fabric curtain that Kit lifts when you point at it, and a row of cards that scrolls sideways. A section with only history (no stories, no widget) shows its history as cards in one closed stack with the Firefox logo; point at it and Kit jumps out of the logo and deals the cards along the row. Every section ends with three suggested searches, which also show under "Your Recent Topics" in the address bar and in the New Tab search box when nothing is typed. Dots on the left edge of the page jump between sections. Labels come from a file shipped with the build, or from one Smart Window model call once live labelling is turned on.
+New Tab in the classic window groups the 100 most recent history entries by topic and shows up to three themed sections under the shortcuts row, in place of the widgets row and stories grid. A section with stories or a widget has a fixed history list on the left, under a fabric curtain that Kit lifts when you point at it, and a row of cards that scrolls sideways. A section with only history (no stories, no widget) shows its history as cards in one closed stack with the Firefox logo; point at it and Kit jumps out of the logo and deals the cards along the row. Every section ends with three suggested searches, which also show under "Your Recent Topics" in the address bar and in the New Tab search box when nothing is typed. Dots on the left edge of the page jump between sections. Labels come from a file shipped with the build, or from one Smart Window model call once live labelling is turned on. A page or search that neither has labelled is matched by keyword on the device (no model call), so pages you open yourself join the Paris, Pasta or Sneakers section on the next new tab.
 
 ## Try it
 1. `./run.command` (classic window).
@@ -41,7 +41,8 @@ The demo sections keep a fixed order (Paris, Pasta, Sneakers). Run step 2 again 
 ## What it does not do
 - Stories are 24 real articles picked by hand, not the live feed. An image that fails leaves a grey box (stories) or the tinted initial (Sneakers cards).
 - The Sneakers pages are made up: the shop and magazine addresses may not exist. "See history" lists pages whose title or address contains the keyword, so two of the 18 (the Nike and Adidas pages) are not in its results. The count on the stack is the cards shown, 15 at most, and the feed only looks at the 100 most recent history entries.
-- In fixture mode only the demo pages have labels, so pages you open yourself never form a section. An open New Tab does not update; the next one does.
+- Pages you open yourself are matched by keyword against three fixed topics only (Paris, Pasta, Sneakers); no other topic forms a section. The match reads the page's title and address as stored in history, or the search words: a page with no topic word in either is left out, a page that mentions a topic in passing is put in, and a page with words from two topics goes to the one with more matches. A page whose stored title is not its real one (for example a site's "Just a moment..." check page) is left out. The word lists are in `ThemedSectionsKeywords.sys.mjs`.
+- An open New Tab does not update; the next one does. Only the 100 most recent history entries are read, so older pages drop out as you browse.
 - A suggested search you have run stays in the list, on the page and in both boxes.
 - Pointing at either Kit clip logs "toggle is null" from Firefox's Picture-in-Picture code in the Browser Console. Nothing breaks. The fix is in Firefox code outside this prototype.
 - Keyboard: Tab pressed before a curtain has cleared (about 3 s) skips that list. Each scrolling list or row is one extra Tab stop before its first item. The dots come last in Tab order. While the Sneakers cards are dealt, the stack button keeps focus but is invisible.
@@ -50,6 +51,7 @@ The demo sections keep a fixed order (Paris, Pasta, Sneakers). Run step 2 again 
 ## Where the code is
 All under `browser/extensions/newtab/` unless noted.
 - `lib/ThemedSections/ThemedSectionsFeed.sys.mjs`: reads history, labels it, builds sections (`historyOnly`, `historyCount`, `historyKeyword`, up to 15 entries for a history-only section and 20 for a list), runs the live call, `openHistory()` for "See history".
+- `lib/ThemedSections/ThemedSectionsKeywords.sys.mjs`: `keywordLabel()`, the word lists that give a topic to a page or search with no shipped or live label.
 - `lib/ThemedSections/ThemedSectionsFixture.sys.mjs`: shipped labels, short titles, `historyKeywords`, suggested searches, the `STORIES` list, publisher icons, widget.
 - `content-src/components/ThemedSections/ThemedSections.jsx`, `_ThemedSections.scss`: sections, the scrolling row (`Track`), story cards, widget slot, section dots, the curtain (`createCurtain`, `Curtain`) and the deck (`createDeck`, `HistoryDeck`, `DeckCard`, `.themed-deck*`).
 - `data/content/assets/firefox-motion-curtain.webm` (720 x 720 copy) and `firefox-motion-logo-outro_lottie.webm` (as downloaded): Kit's clips, loaded from `chrome://newtab/content/data/content/assets/`.
