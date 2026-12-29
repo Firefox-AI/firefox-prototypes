@@ -235,6 +235,12 @@ var localProviderModules = [
     supportedSAPs: ["urlbar"],
   },
   {
+    name: "UrlbarProviderThemedSearches",
+    module:
+      "moz-src:///browser/components/urlbar/UrlbarProviderThemedSearches.sys.mjs",
+    supportedSAPs: ["newtab_searchbar", "urlbar"],
+  },
+  {
     name: "UrlbarProviderTokenAliasEngines",
     module:
       "moz-src:///browser/components/urlbar/UrlbarProviderTokenAliasEngines.sys.mjs",

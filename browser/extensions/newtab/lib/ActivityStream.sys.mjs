@@ -58,6 +58,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "resource://newtab/lib/Widgets/PictureOfTheDayFeed.sys.mjs",
   FramedWidgetsFeed: "resource://newtab/lib/Widgets/FramedWidgetsFeed.sys.mjs",
   StartupCacheInit: "resource://newtab/lib/StartupCacheInit.sys.mjs",
+  ThemedSectionsFeed:
+    "resource://newtab/lib/ThemedSections/ThemedSectionsFeed.sys.mjs",
   Store: "resource://newtab/lib/Store.sys.mjs",
   SystemTickFeed: "resource://newtab/lib/SystemTickFeed.sys.mjs",
   TelemetryFeed: "resource://newtab/lib/TelemetryFeed.sys.mjs",
@@ -2714,6 +2716,27 @@ const PREFS_ENTRIES = [
       value: false,
     },
   ],
+  [
+    "themedSections.enabled",
+    {
+      title: "Shows themed sections in place of widgets and stories",
+      value: true,
+    },
+  ],
+  [
+    "themedSections.labelSource",
+    {
+      title: "Themed section label source: fixture or auto",
+      value: "fixture",
+    },
+  ],
+  [
+    "themedSections.coverRecentActivity",
+    {
+      title: "Covers recent activity in themed sections until hover or focus",
+      value: true,
+    },
+  ],
 ];
 
 export const PREFS_CONFIG = new Map(PREFS_ENTRIES);
@@ -2902,6 +2925,12 @@ const FEEDS_DATA = [
     name: "extensionwidgetsfeed",
     factory: () => new lazy.ExtensionWidgetsFeed(),
     title: "Handles the extensions that provide widgets",
+    value: true,
+  },
+  {
+    name: "themedsectionsfeed",
+    factory: () => new lazy.ThemedSectionsFeed(),
+    title: "Builds themed sections from recent history",
     value: true,
   },
 ];

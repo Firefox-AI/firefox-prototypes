@@ -183,6 +183,11 @@ urlbar-result-aria-group-yelp-realtime =
 urlbar-group-temporal-seasonal =
   .label = Seasonal Searches
 
+# A label shown above searches suggested from the topics of the user's recent
+# browsing.
+urlbar-group-themed-searches =
+  .label = Your Recent Topics
+
 # This string is shown in the result menu.
 urlbar-result-menu-dont-show-temporal-seasonal = Don’t show seasonal searches
   .accesskey = o

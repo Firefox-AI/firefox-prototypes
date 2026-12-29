@@ -132,6 +132,7 @@ class MuxerUnifiedComplete extends UrlbarMuxer {
       maxHeuristicResultSpan: 0,
       maxTabToSearchResultSpan: 0,
       hasTemporalSuggestions: false,
+      hasThemedSearches: false,
       // When you add state, update _copyState() as necessary.
     };
 
@@ -208,6 +209,7 @@ class MuxerUnifiedComplete extends UrlbarMuxer {
     context.maxResultsActual = context.maxResults;
     if (
       state.hasTemporalSuggestions &&
+      context.sapName == "urlbar" &&
       !lazy.UrlbarPrefs.hasUserValue("maxRichResults")
     ) {
       context.maxResultsActual = lazy.UrlbarPrefs.get(
@@ -253,6 +255,7 @@ class MuxerUnifiedComplete extends UrlbarMuxer {
       context,
       showSearchSuggestionsFirst,
       showTemporalSuggestions: state.hasTemporalSuggestions,
+      showThemedSearches: state.hasThemedSearches,
     });
 
     // Fill the root group.
@@ -1250,6 +1253,8 @@ class MuxerUnifiedComplete extends UrlbarMuxer {
 
     if (result.group == lazy.UrlbarShared.RESULT_GROUP.TEMPORAL_SUGGESTION) {
       state.hasTemporalSuggestions = true;
+      state.hasThemedSearches ||=
+        result.providerName == "UrlbarProviderThemedSearches";
     }
 
     // The search result UrlbarProviderHeuristicFallback adds alongside a visit

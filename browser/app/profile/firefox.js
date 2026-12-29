@@ -342,7 +342,7 @@ pref("browser.shell.setDefaultPDFHandler.attemptWaitTimeMs", 30000);
 // The behavior of option 3 is detailed at: http://wiki.mozilla.org/Session_Restore
 pref("browser.startup.page",                1);
 pref("browser.startup.homepage",            "about:home");
-pref("browser.startup.homepage.abouthome_cache.enabled", true);
+pref("browser.startup.homepage.abouthome_cache.enabled", false);
 pref("browser.startup.homepage.abouthome_cache.loglevel", "Warn");
 
 // Whether we should skip the homepage when opening the first-run page
@@ -606,7 +606,11 @@ pref("browser.urlbar.temporal.featureGate", false);
 
 // If `browser.urlbar.temporal.featureGate` is true, this controls whether
 // temporal search suggestions are turned on.
-pref("browser.urlbar.suggest.temporal", true);
+pref("browser.urlbar.suggest.temporal", false);
+
+// Whether the suggested searches of New Tab's themed sections are shown when
+// the search string is empty.
+pref("browser.urlbar.suggest.themedSearches", true);
 
 // If `browser.urlbar.suggest.temporal` is true, this controls whether seasonal
 // temporal search suggestions are shown.
@@ -2016,7 +2020,7 @@ pref("browser.topsites.contile.enabled", true);
 pref("browser.topsites.contile.endpoint", "https://contile.services.mozilla.com/v1/tiles");
 
 // Activates preloading of the new tab url.
-pref("browser.newtab.preload", true);
+pref("browser.newtab.preload", false);
 
 // For further detail on the TOU prefs below, see the `preonboarding` feature in
 // FeatureManifest.yaml

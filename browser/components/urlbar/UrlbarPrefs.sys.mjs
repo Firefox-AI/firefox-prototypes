@@ -635,6 +635,10 @@ const PREF_URLBAR_DEFAULTS = /** @type {PreferenceDefinition[]} */ ([
   // seasonal temporal search suggestions are shown.
   ["suggest.temporal.seasonal", true],
 
+  // Whether the suggested searches of New Tab's themed sections are shown when
+  // the search string is empty.
+  ["suggest.themedSearches", true],
+
   // Whether results will include top sites and the view will open on focus.
   ["suggest.topsites", true],
 
@@ -905,11 +909,18 @@ let inParent =
  * @param {boolean} [options.showTemporalSuggestions]
  *   If true, the groups are flexed for the zero prefix view with temporal
  *   search suggestions.
+ * @param {?string} [options.themedSearchesSap]
+ *   The SAP name when the zero prefix view has themed searches. The address
+ *   bar then shows up to 4 top sites and fills the rest with themed searches,
+ *   recent searches and trending suggestions, in that order. The New Tab
+ *   search bar shows up to 5 recent searches and trending suggestions, then up
+ *   to 5 themed searches.
  */
 function makeDefaultResultGroups({
   showSearchSuggestionsFirst,
   separateSemanticGroup = false,
   showTemporalSuggestions = false,
+  themedSearchesSap = null,
 }) {
   /**
    * @type {ResultGroup}
@@ -994,10 +1005,16 @@ function makeDefaultResultGroups({
                 flex: 99,
                 group: lazy.UrlbarShared.RESULT_GROUP.RECENT_SEARCH,
               },
-              {
-                flex: 99,
-                group: lazy.UrlbarShared.RESULT_GROUP.TEMPORAL_SUGGESTION,
-              },
+              // The New Tab search bar's themed searches are capped by their
+              // own group, so they don't also fill this one.
+              ...(themedSearchesSap == "newtab_searchbar"
+                ? []
+                : [
+                    {
+                      flex: 99,
+                      group: lazy.UrlbarShared.RESULT_GROUP.TEMPORAL_SUGGESTION,
+                    },
+                  ]),
               {
                 flex: 4,
                 group: lazy.UrlbarShared.RESULT_GROUP.REMOTE_SUGGESTION,
@@ -1054,6 +1071,33 @@ function makeDefaultResultGroups({
   } else {
     mainGroup.children[0].flex = 2;
     mainGroup.children[1].flex = 1;
+  }
+  if (themedSearchesSap) {
+    let { GENERAL, RECENT_SEARCH, REMOTE_SUGGESTION, TEMPORAL_SUGGESTION } =
+      lazy.UrlbarShared.RESULT_GROUP;
+    rootGroup.children.push(
+      themedSearchesSap == "urlbar"
+        ? {
+            children: [
+              { maxResultCount: 4, group: GENERAL },
+              { group: TEMPORAL_SUGGESTION },
+              { group: RECENT_SEARCH },
+              { group: REMOTE_SUGGESTION },
+            ],
+          }
+        : {
+            children: [
+              {
+                maxResultCount: 5,
+                children: [
+                  { group: RECENT_SEARCH },
+                  { group: REMOTE_SUGGESTION },
+                ],
+              },
+              { maxResultCount: 5, group: TEMPORAL_SUGGESTION },
+            ],
+          }
+    );
   }
   rootGroup.children.push(mainGroup);
 
@@ -1355,12 +1399,15 @@ class Preferences {
    *   Whether search suggestions should be shown before general results.
    * @param {boolean} [options.showTemporalSuggestions]
    *   Whether to use the zero prefix layout for temporal search suggestions.
+   * @param {boolean} [options.showThemedSearches]
+   *   Whether to use the zero prefix layout for themed searches.
    * @returns {ResultGroup}
    */
   getResultGroups({
     context,
     showSearchSuggestionsFirst = false,
     showTemporalSuggestions = false,
+    showThemedSearches = false,
   }) {
     // We try to cache result groups so we don't have to rebuild them each time.
     // This key may be modified per each SAP, and will track the cached groups,
@@ -1374,11 +1421,13 @@ class Preferences {
       case "urlbar": {
         key += showSearchSuggestionsFirst;
         key += showTemporalSuggestions;
+        key += showThemedSearches;
         return this.#getOrCacheResultGroups(key, () =>
           makeDefaultResultGroups({
             showSearchSuggestionsFirst,
             separateSemanticGroup,
             showTemporalSuggestions,
+            themedSearchesSap: showThemedSearches ? context.sapName : null,
           })
         );
       }
@@ -1386,10 +1435,12 @@ class Preferences {
       case "newtab_searchbar":
       case "private_newtab_searchbar": {
         // This is a temporary placeholder until searchbar gets its own config.
+        key += showThemedSearches;
         return this.#getOrCacheResultGroups(key, () =>
           makeDefaultResultGroups({
             showSearchSuggestionsFirst: true,
             separateSemanticGroup,
+            themedSearchesSap: showThemedSearches ? context.sapName : null,
           })
         );
       }

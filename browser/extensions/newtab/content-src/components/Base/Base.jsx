@@ -8,6 +8,7 @@ import { ConfirmDialog } from "content-src/components/ConfirmDialog/ConfirmDialo
 import { connect } from "react-redux";
 import { DiscoveryStreamBase } from "content-src/components/DiscoveryStreamBase/DiscoveryStreamBase";
 import { ErrorBoundary } from "content-src/components/ErrorBoundary/ErrorBoundary";
+import { ThemedSections } from "content-src/components/ThemedSections/ThemedSections";
 import { CustomizeMenu } from "content-src/components/CustomizeMenu/CustomizeMenu";
 import { BaseContext } from "content-src/lib/BaseContext";
 import {
@@ -1173,6 +1174,10 @@ export class BaseContent extends React.PureComponent {
       ]
         .filter(Boolean)
         .join(" ");
+      const themedOn = prefs["themedSections.enabled"];
+      const themedWaiting = themedOn && !props.ThemedSections?.initialized;
+      const themedShowing =
+        themedOn && !!props.ThemedSections?.sections?.length;
       // Variant B of the search bar carries its own row above the input, which
       // a centered logo would sit under.
       const searchHasOwnRow =
@@ -1356,7 +1361,12 @@ export class BaseContent extends React.PureComponent {
                 </div>
                 {/* Widgets + content feed, in a band spanning all three columns
               on the row below the grid. See _Grid.scss. */}
-                {contentFeed && (
+                {themedOn && (
+                  <ErrorBoundary>
+                    <ThemedSections dispatch={props.dispatch} />
+                  </ErrorBoundary>
+                )}
+                {!themedWaiting && !themedShowing && contentFeed && (
                   <div className={bandClassName}>{contentFeed}</div>
                 )}
                 {/* Nova only shows the wallpaper when both prefs are on, unlike
@@ -1576,4 +1586,5 @@ export const Base = connect(state => ({
   Search: state.Search,
   Wallpapers: state.Wallpapers,
   Weather: state.Weather,
+  ThemedSections: state.ThemedSections,
 }))(_Base);

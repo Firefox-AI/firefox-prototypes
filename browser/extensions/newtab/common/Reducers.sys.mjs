@@ -311,6 +311,7 @@ export const INITIAL_STATE = {
   // Framed widget documents from the Merino framed widgets manifest, keyed by
   // widget id: { url, status }. See resolveWidgetFrame.
   FramedWidgets: {},
+  ThemedSections: { initialized: false, labelSource: "fixture", sections: [] },
 };
 
 function App(prevState = INITIAL_STATE.App, action) {
@@ -1306,6 +1307,15 @@ function RecentSearches(prevState = INITIAL_STATE.RecentSearches, action) {
   }
 }
 
+function ThemedSections(prevState = INITIAL_STATE.ThemedSections, action) {
+  switch (action.type) {
+    case at.THEMED_SECTIONS_UPDATE:
+      return { ...prevState, ...action.data, initialized: true };
+    default:
+      return prevState;
+  }
+}
+
 function FramedWidgets(prevState = INITIAL_STATE.FramedWidgets, action) {
   switch (action.type) {
     case at.FRAMED_WIDGETS_UPDATE:
@@ -1505,4 +1515,5 @@ export const reducers = {
   RecentSearches,
   Travel,
   FramedWidgets,
+  ThemedSections,
 };
