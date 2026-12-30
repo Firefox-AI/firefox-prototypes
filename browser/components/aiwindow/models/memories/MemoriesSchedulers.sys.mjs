@@ -44,6 +44,9 @@ const lazy = XPCOMUtils.declareLazy({
   },
 });
 
+// Tells surfaces already showing journeys or suggested digests to load them again.
+export const SUGGESTIONS_UPDATED = "smartwindow-suggestions-updated";
+
 // Scheduler tick every 2 mins.
 const MEMORIES_SCHEDULER_INTERVAL_MS = 2 * 60 * 1000;
 
@@ -515,6 +518,7 @@ export class MemoriesSchedulers {
         } catch (error) {
           featureErrors.push(error);
         }
+        Services.obs.notifyObservers(null, SUGGESTIONS_UPDATED);
       } else {
         lazy.console.debug(
           "No eligible memories; skipping journey metadata and digest suggestion generation."

@@ -284,6 +284,7 @@ export const INITIAL_STATE = {
     celebration: null,
   },
   PersonalizedTopic: { topic: null },
+  SmartWindow: { journeys: [], prompts: [] },
   RecentSearches: {
     initialized: false,
     /**
@@ -1301,6 +1302,10 @@ function PersonalizedTopic(
   return action.type === at.PERSONALIZED_TOPIC_UPDATE ? action.data : prevState;
 }
 
+function SmartWindow(prevState = INITIAL_STATE.SmartWindow, action) {
+  return action.type === at.SMART_WINDOW_UPDATE ? action.data : prevState;
+}
+
 function RecentSearches(prevState = INITIAL_STATE.RecentSearches, action) {
   switch (action.type) {
     case at.WIDGETS_RECENT_SEARCHES_UPDATE:
@@ -1510,6 +1515,7 @@ export const reducers = {
   ExtensionWidgetAbout,
   PrivacyWidget,
   PersonalizedTopic,
+  SmartWindow,
   PictureOfTheDay,
   RecentSearches,
   Travel,

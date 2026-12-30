@@ -6880,6 +6880,9 @@
       "resource://newtab/lib/SmartShortcutsRanker/ThomSample.mjs": [
         "../../../browser/extensions/newtab/lib/SmartShortcutsRanker/ThomSample.mjs"
       ],
+      "resource://newtab/lib/SmartWindowFeed.sys.mjs": [
+        "../../../browser/extensions/newtab/lib/SmartWindowFeed.sys.mjs"
+      ],
       "resource://newtab/lib/SponsoredTopSitesScoreProvider/SponsoredTopSitesScoreProvider.mjs": [
         "../../../browser/extensions/newtab/lib/SponsoredTopSitesScoreProvider/SponsoredTopSitesScoreProvider.mjs"
       ],

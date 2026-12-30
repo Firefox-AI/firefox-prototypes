@@ -30,6 +30,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   InferredPersonalizationFeed:
     "resource://newtab/lib/InferredPersonalizationFeed.sys.mjs",
   SmartShortcutsFeed: "resource://newtab/lib/SmartShortcutsFeed.sys.mjs",
+  SmartWindowFeed: "resource://newtab/lib/SmartWindowFeed.sys.mjs",
   DEFAULT_SITES: "resource://newtab/lib/DefaultSites.sys.mjs",
   DefaultPrefs: "resource://newtab/lib/ActivityStreamPrefs.sys.mjs",
   DiscoveryStreamFeed: "resource://newtab/lib/DiscoveryStreamFeed.sys.mjs",
@@ -2867,6 +2868,12 @@ const FEEDS_DATA = [
     name: "personalizedtopicfeed",
     factory: () => new lazy.PersonalizedTopicFeed(),
     title: "Gets ideas for what someone was just doing",
+    value: true,
+  },
+  {
+    name: "smartwindowfeed",
+    factory: () => new lazy.SmartWindowFeed(),
+    title: "Gets the prompts and journeys Smart Window's new tab shows",
     value: true,
   },
   {

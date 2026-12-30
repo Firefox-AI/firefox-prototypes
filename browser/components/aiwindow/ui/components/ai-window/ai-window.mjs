@@ -257,16 +257,6 @@ const MAX_TOP_SITES = 8;
 const MAX_RESUME_CARDS_DISPLAYED = 4;
 // Avoid flashing skeletons for fast journey lookups.
 const RESUME_CARDS_LOADING_DELAY_MS = 200;
-const RESUME_CARD_SNOOZE_DURATION_MS = 24 * 60 * 60 * 1000;
-// TEMP: English-only workaround. Remove once resume headlines support
-// localization - see Bug 2066263.
-const RESUME_HEADLINE_PREFIX_RE = /^\s*pick\s+up\b[\s:;,.—-]*/iu;
-
-function formatResumeTabGroupLabel(headline) {
-  const stripped =
-    headline.replace(RESUME_HEADLINE_PREFIX_RE, "").trim() || headline.trim();
-  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
-}
 
 const ERROR_TELEMETRY_NAME_BY_CODE = {
   [ERROR_CODES.BUDGET_EXCEEDED]: "budgetExceeded",
@@ -2186,10 +2176,7 @@ export class AIWindow extends MozLitElement {
       return;
     }
 
-    const snoozed = await lazy.JourneyManager.dismissUntil(
-      card,
-      Date.now() + RESUME_CARD_SNOOZE_DURATION_MS
-    );
+    const snoozed = await lazy.ResumeActivity.snoozeJourney(card);
     if (!snoozed) {
       throw new Error(`No stored journey found for ${journeyId}`);
     }
@@ -2240,7 +2227,7 @@ export class AIWindow extends MozLitElement {
     await lazy.ToolTabActions.openOrGroupTabs({
       tabs: previewTabs,
       window: win,
-      label: formatResumeTabGroupLabel(card.content.headline),
+      label: lazy.ResumeActivity.tabGroupLabel(card.content.headline),
       journeyId,
     });
   }
@@ -2879,8 +2866,9 @@ export class AIWindow extends MozLitElement {
   }
 
   /**
-   * Picks up a journey the suggestions toolbar offered for the page beside the
-   * sidebar, as the sidebar's own journey starter does.
+   * Picks up a journey offered outside this chat, by the suggestions toolbar
+   * for the page beside the sidebar or by New Tab, which record their own
+   * clicks.
    *
    * @param {{memory: object, content: object}} journey
    * @returns {Promise<void>} Resolves once the journey's conversation is
@@ -3156,7 +3144,7 @@ export class AIWindow extends MozLitElement {
         }),
         properties: {
           actionType: "open_tabs",
-          tabGroupLabel: formatResumeTabGroupLabel(resumePrompt.text),
+          tabGroupLabel: lazy.ResumeActivity.tabGroupLabel(resumePrompt.text),
           tabs,
         },
       },

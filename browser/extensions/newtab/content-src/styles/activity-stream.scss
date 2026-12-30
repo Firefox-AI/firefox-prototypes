@@ -227,6 +227,7 @@ panel-list:not(:defined) {
 @import "../components/DiscoveryStreamComponents/PersonalizedCard/PersonalizedCard";
 @import "../components/MessageWrapper/MessageWrapper";
 @import "../components/PersonalizedTopic/PersonalizedTopic";
+@import "../components/SmartWindowSections/SmartWindowSections";
 
 // @experiment(remove) { bug 2069496 }
 // After CardSections: reuses its nova-section-card-medium mixin, and the

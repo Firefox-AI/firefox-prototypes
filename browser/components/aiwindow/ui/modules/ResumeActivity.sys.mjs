@@ -12,6 +12,11 @@ const lazy = XPCOMUtils.declareLazy({
   NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
 });
 
+const SNOOZE_MS = 24 * 60 * 60 * 1000;
+// TEMP: English-only workaround. Remove once resume headlines support
+// localization - see Bug 2066263.
+const HEADLINE_PREFIX_RE = /^\s*pick\s+up\b[\s:;,.—-]*/iu;
+
 // Process-wide PUWYLO state shared across AI Window tabs and windows.
 let _resumeSectionHiddenForSession = false;
 const _resumedJourneyIdsByTab = new WeakMap();
@@ -93,6 +98,24 @@ export const ResumeActivity = {
     return starters.filter(
       ({ memory }) => !memory || !this.isJourneyHidden(memory.id, tab)
     );
+  },
+
+  /**
+   * @param {object} journey
+   * @returns {Promise<boolean>} False if the journey isn't stored.
+   */
+  snoozeJourney(journey) {
+    return lazy.JourneyManager.dismissUntil(journey, Date.now() + SNOOZE_MS);
+  },
+
+  /**
+   * @param {string} headline
+   * @returns {string} What to call the group of a journey's tabs.
+   */
+  tabGroupLabel(headline) {
+    const stripped =
+      headline.replace(HEADLINE_PREFIX_RE, "").trim() || headline.trim();
+    return stripped.charAt(0).toUpperCase() + stripped.slice(1);
   },
 
   /**

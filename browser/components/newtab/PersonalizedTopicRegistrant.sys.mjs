@@ -11,8 +11,8 @@ import {
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
 /**
- * Adds Smart Window's ideas for a page viewed recently to New Tab, while they
- * are enabled.
+ * Adds Smart Window's ideas for a page viewed recently to New Tab, and what its
+ * own new tab shows around them, while they are enabled.
  */
 export class PersonalizedTopicRegistrant extends BaseAboutNewTabComponentRegistrant {
   #lazy = XPCOMUtils.declareLazy({
@@ -37,6 +37,20 @@ export class PersonalizedTopicRegistrant extends BaseAboutNewTabComponentRegistr
           "image-url-prefix":
             "https://img-getpocket.cdn.mozilla.net/192x192/filters:format(webp):quality(75):no_upscale():strip_exif()/",
         },
+      },
+      {
+        type: AboutNewTabComponentRegistry.TYPES.SMART_WINDOW_JOURNEYS,
+        l10nURLs: ["preview/aiWindow.ftl"],
+        componentURL:
+          "chrome://browser/content/aiwindow/components/smartwindow-resume-section.mjs",
+        tagName: "smartwindow-resume-section",
+      },
+      {
+        type: AboutNewTabComponentRegistry.TYPES.SMART_WINDOW_PROMPTS,
+        l10nURLs: ["browser/aiWindow.ftl"],
+        componentURL:
+          "chrome://browser/content/aiwindow/components/smartwindow-prompts.mjs",
+        tagName: "smartwindow-prompts",
       },
     ];
   }

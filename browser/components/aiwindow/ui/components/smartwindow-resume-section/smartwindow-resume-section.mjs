@@ -33,6 +33,9 @@ const TELEMETRY_EMPTY_STATE = {
  * @property {boolean} loading - Whether resume content is still being generated
  * @property {() => {chat_id: string, location: string, message_seq: number}} getTelemetryContext
  *   - Returns the values recorded with every Glean event from the section
+ * @property {(metric: string, extra: object) => void} recordEvent - Records a
+ *   smartWindow Glean event. New Tab's pages don't have Glean, so it passes its
+ *   own.
  */
 export class SmartwindowResumeSection extends MozLitElement {
   static properties = {
@@ -40,6 +43,7 @@ export class SmartwindowResumeSection extends MozLitElement {
     emptyReason: { type: String },
     loading: { type: Boolean },
     getTelemetryContext: { attribute: false },
+    recordEvent: { attribute: false },
     expanded: { type: Boolean, state: true },
   };
 
@@ -54,6 +58,8 @@ export class SmartwindowResumeSection extends MozLitElement {
     this.emptyReason = null;
     this.loading = false;
     this.getTelemetryContext = () => ({});
+    this.recordEvent = (metric, extra) =>
+      Glean.smartWindow[metric].record(extra);
     this.expanded = false;
   }
 
@@ -121,7 +127,7 @@ export class SmartwindowResumeSection extends MozLitElement {
       ) {
         return;
       }
-      Glean.smartWindow.resumeCardsDisplayed.record({
+      this.recordEvent("resumeCardsDisplayed", {
         ...this.getTelemetryContext(),
         state: this.cards.length
           ? "cards"
@@ -164,7 +170,7 @@ export class SmartwindowResumeSection extends MozLitElement {
         return;
       }
       this.#impressedIds.add(card.memory.id);
-      Glean.smartWindow.resumeCardImpression.record({
+      this.recordEvent("resumeCardImpression", {
         ...this.getTelemetryContext(),
         position,
         ...this.#cardFeatures(card),
@@ -199,7 +205,7 @@ export class SmartwindowResumeSection extends MozLitElement {
       ({ memory }) => memory.id === journeyId
     );
     const card = this.cards[position];
-    Glean.smartWindow.resumeCardAction.record({
+    this.recordEvent("resumeCardAction", {
       ...this.getTelemetryContext(),
       action,
       position,
@@ -226,7 +232,7 @@ export class SmartwindowResumeSection extends MozLitElement {
    *   user took.
    */
   #recordSectionAction(action) {
-    Glean.smartWindow.resumeSectionAction.record({
+    this.recordEvent("resumeSectionAction", {
       ...this.getTelemetryContext(),
       action,
     });

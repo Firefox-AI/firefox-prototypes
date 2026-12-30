@@ -48,7 +48,8 @@ smart_window:
       location: &location
         type: string
         description: >
-          Which input was used: fullpage, sidebar, or urlbar
+          Which input was used: fullpage, sidebar, or urlbar. For journeys,
+          new_tab is New Tab in a classic window.
       mentions:
         type: quantity
         unit: count

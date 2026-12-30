@@ -48,6 +48,8 @@ class AboutNewTabComponentRegistry extends EventEmitter {
   static TYPES = Object.freeze({
     PERSONALIZED_TOPIC: "PERSONALIZED_TOPIC",
     SEARCH: "SEARCH",
+    SMART_WINDOW_JOURNEYS: "SMART_WINDOW_JOURNEYS",
+    SMART_WINDOW_PROMPTS: "SMART_WINDOW_PROMPTS",
   });
   static UPDATED_EVENT = "updated";
 

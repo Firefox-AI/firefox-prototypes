@@ -28,7 +28,7 @@ import { WallpaperFeatureHighlight } from "../DiscoveryStreamComponents/FeatureH
 import { ActivationWindowMessage } from "../ActivationWindowMessage/ActivationWindowMessage";
 import { MessageWrapper } from "content-src/components/MessageWrapper/MessageWrapper";
 import { ExternalComponentWrapper } from "content-src/components/ExternalComponentWrapper/ExternalComponentWrapper";
-import { PersonalizedTopic } from "content-src/components/PersonalizedTopic/PersonalizedTopic";
+import { SmartWindowSections } from "content-src/components/SmartWindowSections/SmartWindowSections";
 import {
   ASROUTER_NEWTAB_MESSAGE_POSITIONS,
   shouldShowOMCHighlight,
@@ -1250,7 +1250,7 @@ export class BaseContent extends React.PureComponent {
               <React.Fragment>
                 {aboveContentFeedMessage}
                 <ErrorBoundary>
-                  <PersonalizedTopic />
+                  <SmartWindowSections />
                 </ErrorBoundary>
               </React.Fragment>
             }

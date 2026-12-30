@@ -1,0 +1,16 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+.smart-window-sections {
+  // Smart Window's pages define this for its components.
+  --smartwindow-text-color-accent-primary: var(--text-color);
+
+  @media not (forced-colors) {
+    --smartwindow-text-color-accent-primary: light-dark(var(--color-violet-60), var(--color-violet-30));
+  }
+}
+
+.smart-window-journeys {
+  margin-block-end: var(--space-xlarge);
+}
