@@ -11,15 +11,16 @@ import "chrome://browser/content/aiwindow/components/smartwindow-confirmation-ca
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/smartwindow-digest-toast.mjs";
 
-const { XPCOMUtils } = ChromeUtils.importESModule(
-  "resource://gre/modules/XPCOMUtils.sys.mjs"
-);
-const lazy = XPCOMUtils.declareLazy({
-  DigestActivity:
-    "moz-src:///browser/components/aiwindow/ui/modules/DigestActivity.sys.mjs",
-  DigestManager:
-    "moz-src:///browser/components/aiwindow/models/memories/digests/DigestManager.sys.mjs",
-});
+// Undefined in New Tab's pages, which cancel digest-delete:confirm.
+const lazy = {};
+if (window.ChromeUtils?.defineESModuleGetters) {
+  ChromeUtils.defineESModuleGetters(lazy, {
+    DigestActivity:
+      "moz-src:///browser/components/aiwindow/ui/modules/DigestActivity.sys.mjs",
+    DigestManager:
+      "moz-src:///browser/components/aiwindow/models/memories/digests/DigestManager.sys.mjs",
+  });
+}
 
 /**
  * Asks the user to confirm deleting a digest.
@@ -30,6 +31,9 @@ const lazy = XPCOMUtils.declareLazy({
  * bubbling events:
  * - digest-delete:success, detail: { digest }
  * - digest-delete:error, detail: { error }
+ *
+ * It first emits digest-delete:confirm, detail: { id }. A page that cancels it
+ * deletes the digest itself.
  */
 export class SmartWindowDigestDeleteModal extends MozLitElement {
   static queries = {
@@ -55,16 +59,21 @@ export class SmartWindowDigestDeleteModal extends MozLitElement {
   }
 
   #dispatch(eventName, detail) {
-    this.dispatchEvent(
+    return this.dispatchEvent(
       new CustomEvent(`digest-delete:${eventName}`, {
         detail,
         bubbles: true,
+        cancelable: true,
         composed: true,
       })
     );
   }
 
   async #onConfirm() {
+    if (!this.#dispatch("confirm", { id: this.#digest.id })) {
+      this.close();
+      return;
+    }
     try {
       const disabled = await lazy.DigestManager.disableDigest(this.#digest.id);
       if (!disabled) {

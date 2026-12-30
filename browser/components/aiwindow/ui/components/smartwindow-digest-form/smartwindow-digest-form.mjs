@@ -23,8 +23,8 @@ import "chrome://browser/content/aiwindow/components/smartwindow-chip.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/smartwindow-digest-toast.mjs";
 
-// Storybook's ChromeUtils stand-in can't load system modules, so the
-// defaults are a copy of the values for it.
+// Storybook's ChromeUtils stand-in can't load system modules and New Tab's pages
+// have none, so the defaults are a copy of the values for them.
 const {
   DIGEST_LENGTH = { STANDARD: "standard", SHORT: "short" },
   DIGEST_SCHEDULE_TYPE = {
@@ -32,21 +32,23 @@ const {
     WEEKLY: "weekly",
     ON_DEMAND: "on-demand",
   },
-} = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/models/memories/digests/DigestConstants.sys.mjs"
-);
+} = window.ChromeUtils
+  ? ChromeUtils.importESModule(
+      "moz-src:///browser/components/aiwindow/models/memories/digests/DigestConstants.sys.mjs"
+    )
+  : {};
 
-const { XPCOMUtils } = ChromeUtils.importESModule(
-  "resource://gre/modules/XPCOMUtils.sys.mjs"
-);
-const lazy = XPCOMUtils.declareLazy({
-  DigestActivity:
-    "moz-src:///browser/components/aiwindow/ui/modules/DigestActivity.sys.mjs",
-  DigestManager:
-    "moz-src:///browser/components/aiwindow/models/memories/digests/DigestManager.sys.mjs",
-  PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
-  UrlUtils: "resource://gre/modules/UrlUtils.sys.mjs",
-});
+const lazy = {};
+if (window.ChromeUtils?.defineESModuleGetters) {
+  ChromeUtils.defineESModuleGetters(lazy, {
+    DigestActivity:
+      "moz-src:///browser/components/aiwindow/ui/modules/DigestActivity.sys.mjs",
+    DigestManager:
+      "moz-src:///browser/components/aiwindow/models/memories/digests/DigestManager.sys.mjs",
+    PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
+    UrlUtils: "resource://gre/modules/UrlUtils.sys.mjs",
+  });
+}
 
 const DIGEST_FORM_MODES = Object.freeze({
   DEFAULT: "default",
@@ -97,6 +99,10 @@ const WEEKDAY_OPTIONS = Array.from({ length: 7 }, (_, weekday) => ({
  *  - digest-form:save-error, detail: { error, mode }
  *  - digest-form:cancel
  *
+ * It first emits digest-form:save, detail: { digest, fields, mode }, and
+ * digest-form:manage-memories for its link to the memories. A page that cancels
+ * them saves or opens settings itself.
+ *
  * It also notifies the user of the outcome:
  *  - Creating a digest shows a success toast.
  *  - Saving changes shows a confirmation hint below the toolbar.
@@ -136,7 +142,7 @@ export class SmartWindowDigestForm extends MozLitElement {
     this.domains = [...(digest.domains ?? [])];
     this.pendingUrl = "";
     // A new digest starts on Daily
-    const schedule = this.#isEdit ? digest.schedule : {};
+    const schedule = (this.#isEdit && digest.schedule) || {};
     this.frequency = schedule.type ?? DIGEST_SCHEDULE_TYPE.DAILY;
     this.weekday = schedule.weekday ?? new Date().getDay();
     this.hour = schedule.hour ?? DEFAULT_HOUR;
@@ -196,7 +202,11 @@ export class SmartWindowDigestForm extends MozLitElement {
     }
     event.preventDefault();
     this.shadowRoot.querySelector(".memory-tooltip")?.hidePopover();
-    window.browsingContext?.topChromeWindow?.openPreferences("manageMemories");
+    if (this.#dispatch("digest-form:manage-memories")) {
+      window.browsingContext?.topChromeWindow?.openPreferences(
+        "manageMemories"
+      );
+    }
   }
 
   get #isEdit() {
@@ -204,8 +214,13 @@ export class SmartWindowDigestForm extends MozLitElement {
   }
 
   #dispatch(type, detail) {
-    this.dispatchEvent(
-      new CustomEvent(type, { detail, bubbles: true, composed: true })
+    return this.dispatchEvent(
+      new CustomEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        detail,
+      })
     );
   }
 
@@ -243,7 +258,7 @@ export class SmartWindowDigestForm extends MozLitElement {
   // Reject single words, IP addresses, ports and local names like localhost.
   #isWebsite(host) {
     if (!lazy.UrlUtils) {
-      return !!host;
+      return host.includes(".");
     }
     return (
       lazy.UrlUtils.looksLikeOrigin(host, { noIp: true, noPort: true }) ===
@@ -333,6 +348,10 @@ export class SmartWindowDigestForm extends MozLitElement {
   }
 
   async #save(fields) {
+    const { digest, mode } = this;
+    if (!this.#dispatch("digest-form:save", { digest, fields, mode })) {
+      return { ...digest, ...fields };
+    }
     const manager = lazy.DigestManager;
     if (this.#isEdit) {
       return manager.editDigest(this.digest.id, fields);
@@ -373,7 +392,7 @@ export class SmartWindowDigestForm extends MozLitElement {
       }
       if (this.#isEdit) {
         this.#showUpdatedHint();
-      } else {
+      } else if (lazy.DigestActivity) {
         lazy.DigestActivity.markEnabled(digest.id);
         this.#showToast({ type: "success", digest });
       }

@@ -28,6 +28,8 @@ ChromeUtils.defineLazyGetter(lazy, "logConsole", function () {
  *   Stylesheets to link and load before the component is mounted, so it is
  *   never shown unstyled.
  * @property {string} componentURL
+ * @property {string[]} [moduleURLs]
+ *   Other modules the component needs, imported before it's mounted.
  * @property {string} tagName
  * @property {Record<string, WindowActorOptions>} [actors]
  *   Window actors to register while the component is registered, keyed on

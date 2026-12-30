@@ -432,7 +432,7 @@ export const DigestManager = {
     const editPromise = lazy.DigestStore.updateDigest(id, updates);
     // Check if a run is already inflight for this digest.
     // If it is, cancel it and restart with the edits in place.
-    if (this._cancelDigestReport(id)) {
+    if (this.cancelDigestReport(id)) {
       this._startDigestReportRun(id, editPromise);
     }
     return editPromise;
@@ -451,7 +451,7 @@ export const DigestManager = {
    * @returns {Promise<boolean>} True if a digest was removed.
    */
   async deleteDigest(id) {
-    this._cancelDigestReport(id);
+    this.cancelDigestReport(id);
     const digest = await this.getDigestById(id);
     if (!digest) {
       return false;
@@ -506,7 +506,7 @@ export const DigestManager = {
    *   has that id.
    */
   async disableDigest(id) {
-    this._cancelDigestReport(id);
+    this.cancelDigestReport(id);
     const digest = await this.getDigestById(id);
     if (!digest) {
       return null;
@@ -879,7 +879,7 @@ export const DigestManager = {
    * @param {string} id - Digest ID
    * @returns {boolean} True if a report was being generated.
    */
-  _cancelDigestReport(id) {
+  cancelDigestReport(id) {
     const run = this._reportRuns.get(id);
     if (!run) {
       return false;
@@ -1246,7 +1246,7 @@ export const DigestManager = {
    *   there is nothing to reset.
    */
   async _resetDigestSuggestionReports(digest) {
-    this._cancelDigestReport(digest.id);
+    this.cancelDigestReport(digest.id);
     const updates = {};
     if (digest.ai_tab_slug.some(({ ran_at }) => ran_at !== null)) {
       try {

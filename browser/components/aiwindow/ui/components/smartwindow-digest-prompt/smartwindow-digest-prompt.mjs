@@ -13,21 +13,21 @@ import "chrome://browser/content/aiwindow/components/smartwindow-digest-modal.mj
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/smartwindow-digest-delete-modal.mjs";
 
-const { XPCOMUtils } = ChromeUtils.importESModule(
-  "resource://gre/modules/XPCOMUtils.sys.mjs"
-);
-// Storybook's XPCOMUtils stub returns an empty object, so every lazy value is
-// undefined there.
-const lazy = XPCOMUtils.declareLazy({
-  DIGEST_HIGHLIGHT_CLEARED:
-    "moz-src:///browser/components/aiwindow/ui/modules/DigestActivity.sys.mjs",
-  DIGEST_STATUS:
-    "moz-src:///browser/components/aiwindow/models/memories/digests/DigestConstants.sys.mjs",
-  DigestActivity:
-    "moz-src:///browser/components/aiwindow/ui/modules/DigestActivity.sys.mjs",
-  DigestManager:
-    "moz-src:///browser/components/aiwindow/models/memories/digests/DigestManager.sys.mjs",
-});
+// Every lazy value is undefined in Storybook and in New Tab's pages, which
+// handle the events of this and its modals instead.
+const lazy = {};
+if (window.ChromeUtils?.defineESModuleGetters) {
+  ChromeUtils.defineESModuleGetters(lazy, {
+    DIGEST_HIGHLIGHT_CLEARED:
+      "moz-src:///browser/components/aiwindow/ui/modules/DigestActivity.sys.mjs",
+    DIGEST_STATUS:
+      "moz-src:///browser/components/aiwindow/models/memories/digests/DigestConstants.sys.mjs",
+    DigestActivity:
+      "moz-src:///browser/components/aiwindow/ui/modules/DigestActivity.sys.mjs",
+    DigestManager:
+      "moz-src:///browser/components/aiwindow/models/memories/digests/DigestManager.sys.mjs",
+  });
+}
 
 const MENU_ITEM = Object.freeze({
   EDIT: "edit",
@@ -52,7 +52,8 @@ const MENU_ITEM = Object.freeze({
  *
  * @property {{id: string, title: string, status: string}} prompt - The
  *   digest's ID, title (the prompt's label) and status from DIGEST_STATUS. The
- *   status picks the delete button's accessible name.
+ *   status picks the delete button's accessible name. A page without
+ *   DigestManager gives the rest of the digest too, for Edit.
  * @property {number} highlightExpiresAt - Epoch milliseconds when the
  *   highlight ends, or 0 for no highlight.
  */
@@ -151,9 +152,15 @@ export class SmartWindowDigestPrompt extends MozLitElement {
     this.#dispatch("prompt-selected", { text: title, type: "digest", id });
   }
 
+  async #getStoredDigest() {
+    return lazy.DigestManager
+      ? lazy.DigestManager.getDigestById(this.prompt.id)
+      : this.prompt;
+  }
+
   async #onDismissClick(e) {
     e.stopPropagation();
-    const digest = await lazy.DigestManager?.getDigestById(this.prompt.id);
+    const digest = await this.#getStoredDigest();
     if (digest && this.#isEnabled(digest)) {
       this.#openModal("smartwindow-digest-delete-modal").open({ digest });
       return;
@@ -176,9 +183,7 @@ export class SmartWindowDigestPrompt extends MozLitElement {
     event.preventDefault();
     // Read the stored digest because Edit needs all of it, and its status
     // decides which items the menu shows.
-    const digest = lazy.DigestManager
-      ? await lazy.DigestManager.getDigestById(this.prompt.id)
-      : this.prompt;
+    const digest = await this.#getStoredDigest();
     if (!digest) {
       return;
     }

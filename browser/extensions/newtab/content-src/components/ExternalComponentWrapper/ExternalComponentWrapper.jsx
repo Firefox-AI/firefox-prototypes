@@ -193,7 +193,11 @@ function ExternalComponentWrapper({
         document.head.appendChild(link);
       }
 
-      await importModule(config.componentURL);
+      await Promise.all(
+        [config.componentURL, ...(config.moduleURLs ?? [])].map(url =>
+          importModule(url)
+        )
+      );
       await stylesLoaded;
 
       if (containerRef.current && !customElementRef.current) {

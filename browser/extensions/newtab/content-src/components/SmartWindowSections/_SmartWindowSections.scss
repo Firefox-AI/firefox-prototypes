@@ -2,11 +2,27 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-.smart-window-sections {
-  // Smart Window's pages define this for its components.
+.smart-window-sections,
+smartwindow-digest-modal {
+  // Smart Window's pages define these for its components.
+  --smartwindow-border-color: var(--border-color);
+  --smartwindow-card-border-color: var(--border-color);
+  --smartwindow-chat-bubble-background-color: var(--background-color-box);
+  --smartwindow-panel-item-border-radius: var(--border-radius-xlarge);
   --smartwindow-text-color-accent-primary: var(--text-color);
 
   @media not (forced-colors) {
+    --smartwindow-border-color: light-dark(var(--color-violet-desaturated-20), var(--color-violet-desaturated-50));
+    --smartwindow-card-border-color: light-dark(var(--color-violet-desaturated-20), var(--color-violet-desaturated-50));
+    --smartwindow-chat-bubble-background-color: light-dark(var(--color-white), var(--color-gray-75));
+    --smartwindow-panel-item-background-color-active: light-dark(
+      color-mix(in srgb, var(--color-violet-60) 27%, transparent),
+      color-mix(in srgb, var(--color-violet-40) 40%, transparent)
+    );
+    --smartwindow-panel-item-background-color-hover: light-dark(
+      color-mix(in srgb, var(--color-violet-60) 15%, transparent),
+      color-mix(in srgb, var(--color-violet-40) 25%, transparent)
+    );
     --smartwindow-text-color-accent-primary: light-dark(var(--color-violet-60), var(--color-violet-30));
   }
 }

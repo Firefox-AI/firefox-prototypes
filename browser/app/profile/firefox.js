@@ -2522,7 +2522,7 @@ pref("browser.smartwindow.personalizedNewTab.keepDays", 3);
 pref("browser.smartwindow.personalizedNewTab.logLevel", "Error");
 pref("browser.smartwindow.personalizedNewTab.maxRequestsPerDay", 10);
 pref("browser.smartwindow.personalizedNewTab.maxStories", 250);
-pref("browser.smartwindow.personalizedNewTab.sections", "journeys,prompts");
+pref("browser.smartwindow.personalizedNewTab.sections", "digests,journeys,prompts");
 // Default endpoint for preset models
 pref("browser.smartwindow.endpoint", "https://mlpa-prod-prod-mozilla.freetls.fastly.net/v1");
 pref("browser.smartwindow.auth.impl", "fxa");

@@ -17,7 +17,11 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 // What changes the sections while a tab is showing them.
-const TOPICS = ["smartwindow-suggestions-updated"];
+const TOPICS = [
+  "smartwindow-digest-dismissed",
+  "smartwindow-digest-enabled",
+  "smartwindow-suggestions-updated",
+];
 
 /**
  * Gets the prompts and journeys Smart Window's own new tab shows, from its code.

@@ -47,9 +47,13 @@ export class PersonalizedTopicRegistrant extends BaseAboutNewTabComponentRegistr
       },
       {
         type: AboutNewTabComponentRegistry.TYPES.SMART_WINDOW_PROMPTS,
-        l10nURLs: ["browser/aiWindow.ftl"],
+        l10nURLs: ["browser/aiWindow.ftl", "preview/aiWindow.ftl"],
         componentURL:
           "chrome://browser/content/aiwindow/components/smartwindow-prompts.mjs",
+        moduleURLs: [
+          "chrome://browser/content/aiwindow/components/smartwindow-digest-create-menu.mjs",
+          "chrome://browser/content/aiwindow/components/smartwindow-digest-prompt.mjs",
+        ],
         tagName: "smartwindow-prompts",
       },
     ];

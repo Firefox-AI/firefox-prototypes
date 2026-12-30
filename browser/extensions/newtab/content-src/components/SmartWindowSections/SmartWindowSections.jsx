@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { actionCreators as ac, actionTypes as at } from "common/Actions.mjs";
 import { ExternalComponentWrapper } from "content-src/components/ExternalComponentWrapper/ExternalComponentWrapper";
@@ -16,7 +16,22 @@ const PROMPTS = "SMART_WINDOW_PROMPTS";
  * What each event of Smart Window's components asks SmartWindowNewTab.act for.
  */
 const EVENT_ACTIONS = {
-  "SmartWindowPrompt:prompt-selected": ({ text }) => ({ action: "ask", text }),
+  "SmartWindowPrompt:prompt-selected": ({ id, text, type }) =>
+    type === "digest" ? { action: "open_digest", id } : { action: "ask", text },
+  "digest-delete:confirm": ({ id }) => ({ action: "delete_digest", id }),
+  "digest-form:manage-memories": () => ({ action: "manage_memories" }),
+  "digest-form:save": ({ digest, fields }) => ({
+    action: "edit_digest",
+    fields,
+    id: digest.id,
+  }),
+  "smartwindow-digest-create-menu:manage-memories": () => ({
+    action: "manage_memories",
+  }),
+  "smartwindow-digest-create-menu:select": ({ id }) => ({
+    action: "create_digest",
+    id,
+  }),
   "smartwindow-resume-card:dismiss": ({ journeyId }) => ({
     action: "dismiss",
     id: journeyId,
@@ -42,7 +57,6 @@ export function SmartWindowSections() {
   );
   const { journeys, prompts } = useSelector(state => state.SmartWindow);
   const isVisible = usePageVisible();
-  const ref = useRef(null);
   const recordEvent = useCallback(
     (metric, extra) =>
       dispatch(
@@ -60,21 +74,26 @@ export function SmartWindowSections() {
     }
   }, [dispatch, isRegistered, isVisible]);
 
+  // On the document, since the digests' dialogs are added to its body.
   useEffect(() => {
-    const { current } = ref;
-    const onEvent = ({ detail, type }) =>
+    if (!isRegistered) {
+      return undefined;
+    }
+    const onEvent = event => {
+      event.preventDefault();
       dispatch(
         ac.OnlyToMain({
           type: at.SMART_WINDOW_ACTION,
-          data: EVENT_ACTIONS[type](detail),
+          data: EVENT_ACTIONS[event.type](event.detail),
         })
       );
+    };
     for (const type of Object.keys(EVENT_ACTIONS)) {
-      current?.addEventListener(type, onEvent);
+      document.addEventListener(type, onEvent);
     }
     return () => {
       for (const type of Object.keys(EVENT_ACTIONS)) {
-        current?.removeEventListener(type, onEvent);
+        document.removeEventListener(type, onEvent);
       }
     };
   }, [dispatch, isRegistered]);
@@ -83,7 +102,7 @@ export function SmartWindowSections() {
     return null;
   }
   return (
-    <div className="smart-window-sections" ref={ref}>
+    <div className="smart-window-sections">
       {!!prompts.length && (
         <ExternalComponentWrapper
           type={PROMPTS}

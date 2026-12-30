@@ -8,23 +8,26 @@ import { MozLitElement } from "chrome://global/content/lit-utils.mjs";
 import "chrome://global/content/elements/moz-button.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/smartwindow-panel-list.mjs";
-// eslint-disable-next-line import-x/no-unassigned-import
-import "chrome://browser/content/aiwindow/components/smartwindow-digest-modal.mjs";
 
-const { XPCOMUtils } = ChromeUtils.importESModule(
-  "resource://gre/modules/XPCOMUtils.sys.mjs"
-);
-
-const lazy = XPCOMUtils.declareLazy({
-  DigestActivity:
-    "moz-src:///browser/components/aiwindow/ui/modules/DigestActivity.sys.mjs",
-});
+// New Tab's pages have no ChromeUtils. They handle this menu's events and
+// update its suggestions instead.
+const lazy = {};
+if (window.ChromeUtils?.defineESModuleGetters) {
+  ChromeUtils.defineESModuleGetters(lazy, {
+    DigestActivity:
+      "moz-src:///browser/components/aiwindow/ui/modules/DigestActivity.sys.mjs",
+  });
+}
 
 /**
  * The "Create a digest" button in the starter prompts row, rendered inside
  * smartwindow-prompts. It opens a menu of suggested digests, and choosing one
  * opens the digest form to create it. The suggestions are reloaded each time
  * the menu opens, and the button hides once there are none.
+ *
+ * Emits smartwindow-digest-create-menu:select with the suggestion's id, and
+ * smartwindow-digest-create-menu:manage-memories. A page that cancels them
+ * does its own thing instead of opening the form or settings.
  *
  * @property {object[]} suggestions - Suggested digests, from DigestManager.
  */
@@ -150,11 +153,27 @@ export class SmartWindowDigestCreateMenu extends MozLitElement {
     }
   }
 
+  /**
+   * @param {string} type
+   * @param {object} [detail]
+   * @returns {boolean} False when the page handles it.
+   */
+  #dispatch(type, detail) {
+    return this.dispatchEvent(
+      new CustomEvent(`smartwindow-digest-create-menu:${type}`, {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        detail,
+      })
+    );
+  }
+
   #onItemSelected(event) {
     event.stopPropagation();
     this.#menu.hide();
     const digest = this.suggestions.find(({ id }) => id === event.detail.id);
-    if (digest) {
+    if (digest && this.#dispatch("select", { id: digest.id })) {
       this.#openModal(digest);
     }
   }
@@ -165,7 +184,11 @@ export class SmartWindowDigestCreateMenu extends MozLitElement {
     }
     event.preventDefault();
     this.#menu.hide();
-    window.browsingContext?.topChromeWindow?.openPreferences("manageMemories");
+    if (this.#dispatch("manage-memories")) {
+      window.browsingContext?.topChromeWindow?.openPreferences(
+        "manageMemories"
+      );
+    }
   };
 
   #openModal(digest) {
